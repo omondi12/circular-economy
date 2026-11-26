@@ -34,7 +34,7 @@ class OrderBook
      */
     public function rows(): Collection
     {
-        $sales = Lso::query()->with(['user:id,name', 'stateCorporation', 'institution', 'ministry', 'payments'])->get()->map(function (Lso $lso) {
+        $sales = Lso::query()->with(['user:id,name,role,supervisor_id', 'user.supervisor:id,name', 'stateCorporation', 'institution', 'ministry', 'payments'])->get()->map(function (Lso $lso) {
             $confirmed = $lso->payments->where('status', LsoPayment::STATUS_CONFIRMED);
 
             return [
@@ -62,7 +62,7 @@ class OrderBook
             ];
         });
 
-        $disposals = ServiceOrder::query()->with(['user:id,name', 'collections.lsoLot', 'collections.stateCorporation'])->get()->map(function (ServiceOrder $order) {
+        $disposals = ServiceOrder::query()->with(['user:id,name,role,supervisor_id', 'user.supervisor:id,name', 'collections.lsoLot', 'collections.stateCorporation'])->get()->map(function (ServiceOrder $order) {
             $lots = $order->collections->map->lsoLot->filter();
             $expected = (int) $lots->sum('expected_revenue_minor');
             $confirmed = (int) $lots->where('status', LsoLot::STATUS_CONFIRMED)->sum('confirmed_revenue_minor');

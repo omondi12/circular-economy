@@ -7,6 +7,7 @@ use App\Http\Controllers\ClientReportController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LsoController;
+use App\Http\Controllers\LsoExecutionController;
 use App\Http\Controllers\NawiriTreasuryController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\RequisitionController;
@@ -44,6 +45,7 @@ Route::middleware('dashboard.key')->group(function () {
     Route::get('/reports/analysis', [ClientReportController::class, 'analysis'])->name('reports.analysis');
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [OrderController::class, 'export'])->name('orders.export');
+    Route::get('/lso-execution', [LsoExecutionController::class, 'index'])->name('lso-execution.index');
 
     Route::prefix('collections')->name('collections.')->group(function () {
         Route::get('/', [CollectionController::class, 'index'])->name('index');

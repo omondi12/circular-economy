@@ -72,6 +72,12 @@
             :href="route('orders.index')"
         />
         <x-stat-tile
+            label="LSO Execution" icon="stamp" tone="green"
+            value="View"
+            hint="How much of each order has been collected, by supervisor and RM"
+            :href="route('lso-execution.index')"
+        />
+        <x-stat-tile
             label="Report Analysis" icon="alert-triangle" tone="rose"
             value="View"
             hint="Clients to prioritise, RMs working well, new and not active"
