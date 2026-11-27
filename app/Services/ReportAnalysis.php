@@ -36,7 +36,7 @@ class ReportAnalysis
     ];
 
     /** Stages where there is nothing left to chase: listed last, not prioritised */
-    public const CLOSED_STAGES = ['Not interested', 'No current opportunity', 'Opportunity completed/closed'];
+    public const CLOSED_STAGES = ['Not interested', 'Proceed or not', 'Negotiation completed'];
 
     /** Stages at or past real interest: the clients closest to an order */
     public const HOT_STAGES = ['Proposal/information requested', 'Institution interested', 'Meeting held', 'Meeting scheduled'];

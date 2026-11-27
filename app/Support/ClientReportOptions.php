@@ -34,7 +34,8 @@ class ClientReportOptions
         'Institution interested',
         'Proposal/information requested',
         'Not interested',
-        'No current opportunity',
-        'Opportunity completed/closed',
+        // Renamed 2026-11-27 (the boss): were "No current opportunity" and "Opportunity completed/closed"
+        'Proceed or not',
+        'Negotiation completed',
     ];
 }
