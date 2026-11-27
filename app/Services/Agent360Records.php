@@ -54,7 +54,7 @@ class Agent360Records
             agentId: $report->rm_id,
             date: $report->report_date?->toDateString(),
             title: $report->client?->name ?? 'Client #'.$report->state_corporation_id,
-            status: $report->current_stage,
+            status: $report->stageLine(),
             amount: null,
             county: self::countyOf($report->client),
             fields: [

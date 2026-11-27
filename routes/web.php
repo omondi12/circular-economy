@@ -43,6 +43,7 @@ Route::middleware('dashboard.key')->group(function () {
     Route::get('/feasibility-study', [DashboardController::class, 'feasibilityStudyIndex'])->name('feasibility-study.index');
     Route::get('/reports', [ClientReportController::class, 'all'])->name('reports.index');
     Route::get('/reports/analysis', [ClientReportController::class, 'analysis'])->name('reports.analysis');
+    Route::get('/reports/{report}/document', [ClientReportController::class, 'document'])->name('reports.document');
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [OrderController::class, 'export'])->name('orders.export');
     Route::get('/lso-execution', [LsoExecutionController::class, 'index'])->name('lso-execution.index');

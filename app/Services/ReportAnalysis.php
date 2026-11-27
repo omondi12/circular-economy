@@ -124,13 +124,16 @@ class ReportAnalysis
         return $reports->groupBy('state_corporation_id')->map(function (Collection $group) use ($today) {
             /** @var ClientReport $latest */
             $latest = $group->first();
-            $stage = (string) $latest->current_stage;
+            // Past negotiation (contracting, auction, collection, finance…, 2026-11-27): in business, so hot
+            $phase = $latest->stage ?? 'negotiation';
+            $past = $phase !== 'negotiation';
+            $stage = $past ? $latest->stageLine() : (string) $latest->current_stage;
             $last = $latest->report_date;
             $days = $last ? (int) $last->copy()->startOfDay()->diffInDays($today) : 0;
             $followUp = $latest->follow_up_date;
             $overdue = $followUp && $followUp->lt($today) ? (int) $followUp->diffInDays($today) : 0;
-            $closed = in_array($stage, self::CLOSED_STAGES, true);
-            $weight = self::STAGE_WEIGHT[$stage] ?? 30;
+            $closed = ! $past && in_array($stage, self::CLOSED_STAGES, true);
+            $weight = $past ? 100 : (self::STAGE_WEIGHT[$stage] ?? 30);
             $cold = ! $closed && $weight >= 40 && $days > self::COLD_AFTER_DAYS;
 
             $score = $closed ? 0 : $weight + ($overdue > 0 ? 15 : 0) + min($group->count(), 10) * 2 + ($cold ? 10 : 0);
@@ -159,12 +162,13 @@ class ReportAnalysis
                 'last' => $last,
                 'days' => $days,
                 'stage' => $stage,
+                'phase' => $phase,
                 'engagement' => $latest->engagement_type,
                 'outcome' => $latest->outcome,
                 'next_action' => $latest->next_action,
                 'follow_up' => $followUp,
                 'overdue_days' => $overdue,
-                'hot' => in_array($stage, self::HOT_STAGES, true),
+                'hot' => $past || in_array($stage, self::HOT_STAGES, true),
                 'cold' => $cold,
                 'score' => $score,
                 'band' => $band,
@@ -180,14 +184,21 @@ class ReportAnalysis
      */
     private function stages(Collection $clients): Collection
     {
-        $counts = $clients->countBy('stage');
+        $negotiating = $clients->where('phase', 'negotiation')->countBy('stage');
+        $phases = $clients->countBy('phase');
 
+        // Negotiation's sub-stages, then each later main stage (both lots)
         return collect(ClientReportOptions::STAGES)->map(fn (string $stage) => [
             'stage' => $stage,
-            'count' => (int) ($counts[$stage] ?? 0),
+            'count' => (int) ($negotiating[$stage] ?? 0),
             'closed' => in_array($stage, self::CLOSED_STAGES, true),
             'hot' => in_array($stage, self::HOT_STAGES, true),
-        ]);
+        ])->concat(collect(ClientReportOptions::mainStages())->except('negotiation')->map(fn (string $label, string $key) => [
+            'stage' => $label,
+            'count' => (int) ($phases[$key] ?? 0),
+            'closed' => false,
+            'hot' => true,
+        ])->values());
     }
 
     /**

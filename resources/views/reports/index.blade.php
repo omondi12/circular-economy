@@ -84,11 +84,25 @@
             </div>
 
             <div class="flex flex-col gap-1">
-                <label for="current_stage" class="text-xs text-ink-faint">Stage</label>
+                <label for="stage" class="text-xs text-ink-faint">Main stage</label>
+                <select id="stage" name="stage" class="rounded-md border-border text-sm focus:border-brand-600 focus:ring-brand-600">
+                    <option value="">All main stages</option>
+                    @foreach ($mainStages as $key => $label)
+                        <option value="{{ $key }}" @selected($filters['stage'] === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="flex flex-col gap-1">
+                <label for="current_stage" class="text-xs text-ink-faint">Sub-stage</label>
                 <select id="current_stage" name="current_stage" class="rounded-md border-border text-sm focus:border-brand-600 focus:ring-brand-600">
-                    <option value="">All stages</option>
-                    @foreach ($stages as $stage)
-                        <option value="{{ $stage }}" @selected($filters['current_stage'] === $stage)>{{ $stage }}</option>
+                    <option value="">All sub-stages</option>
+                    @foreach (\App\Support\ClientReportOptions::PIPELINES[2] + \App\Support\ClientReportOptions::PIPELINES[1] as $mainKey => $main)
+                        <optgroup label="{{ $main['label'] }}">
+                            @foreach ($main['subs'] as $stage)
+                                <option value="{{ $stage }}" @selected($filters['current_stage'] === $stage)>{{ $stage }}</option>
+                            @endforeach
+                        </optgroup>
                     @endforeach
                 </select>
             </div>
@@ -129,6 +143,7 @@
                                 <td class="px-4 py-3 whitespace-nowrap">{{ $report->rm->name ?? '—' }}</td>
                                 <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $report->engagement_type }}</td>
                                 <td class="px-4 py-3">
+                                    <span class="block text-xs text-ink-faint whitespace-nowrap">{{ $report->stageHeading() }}</span>
                                     <span class="inline-flex px-2 py-0.5 rounded-full bg-brand-50 text-brand-800 text-xs font-medium whitespace-nowrap">{{ $report->current_stage }}</span>
                                 </td>
                                 <td class="px-4 py-3 max-w-xs">
@@ -189,6 +204,7 @@
                                 </div>
                                 <div>
                                     <p class="text-xs text-ink-faint uppercase tracking-wide">Stage</p>
+                                    <p class="text-xs text-ink-muted mt-0.5">{{ $report->stageHeading() }}</p>
                                     <p class="mt-0.5">
                                         <span class="inline-flex px-2 py-0.5 rounded-full bg-brand-50 text-brand-800 text-xs font-medium">{{ $report->current_stage }}</span>
                                     </p>
@@ -202,6 +218,13 @@
                                     <p class="text-ink mt-0.5">{{ $report->contact_person_phone ?? '—' }}</p>
                                 </div>
                             </div>
+
+                            @if ($report->document_path)
+                                <div>
+                                    <p class="text-xs text-ink-faint uppercase tracking-wide mb-1">{{ \App\Support\ClientReportOptions::DOCUMENT_STAGES[$report->stage] ?? 'Document' }}</p>
+                                    <a href="{{ route('reports.document', $report) }}" class="text-brand-700 underline">{{ $report->document_original_filename }}</a>
+                                </div>
+                            @endif
 
                             <div>
                                 <p class="text-xs text-ink-faint uppercase tracking-wide mb-1">Outcome / Feedback</p>

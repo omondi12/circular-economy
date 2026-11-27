@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ClientReportOptions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -16,10 +17,14 @@ class ClientReport extends Model
         'contact_person',
         'contact_person_phone',
         'outcome',
+        'lot',
+        'stage',
         'current_stage',
         'next_action',
         'follow_up_date',
         'comments',
+        'document_path',
+        'document_original_filename',
     ];
 
     protected function casts(): array
@@ -27,7 +32,28 @@ class ClientReport extends Model
         return [
             'report_date' => 'date',
             'follow_up_date' => 'date',
+            'lot' => 'integer',
         ];
+    }
+
+    /**
+     * "Negotiation › Meeting held": the main stage and its sub-stage (2026-11-27).
+     */
+    public function stageLine(): string
+    {
+        $main = ClientReportOptions::stageLabel($this->stage ?? 'negotiation');
+
+        return $main.' › '.$this->current_stage;
+    }
+
+    /**
+     * "Stage 2 · Contracting", with the lot when known.
+     */
+    public function stageHeading(): string
+    {
+        $number = ClientReportOptions::stageNumber($this->lot, $this->stage ?? 'negotiation');
+
+        return ($this->lot ? 'Lot '.$this->lot.' · ' : '').($number ? 'Stage '.$number.' · ' : '').ClientReportOptions::stageLabel($this->stage ?? 'negotiation');
     }
 
     public function client(): BelongsTo

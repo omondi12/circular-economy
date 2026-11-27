@@ -12,7 +12,7 @@
                 <h2 class="text-sm font-semibold text-white uppercase tracking-wide">Log a Report</h2>
             </div>
 
-            <form method="POST" action="{{ route($routePrefix.'.clients.reports.store', $client) }}">
+            <form method="POST" action="{{ route($routePrefix.'.clients.reports.store', $client) }}" enctype="multipart/form-data">
                 @csrf
 
                 <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
@@ -96,22 +96,7 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
-                    <label for="current_stage" class="bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center">
-                        Current Stage <span class="text-danger ml-1">*</span>
-                    </label>
-                    <div class="px-4 py-2 flex flex-col justify-center">
-                        <select id="current_stage" name="current_stage" required class="w-full border-0 focus:ring-0 text-sm py-1.5 px-0 text-ink">
-                            <option value="">Select…</option>
-                            @foreach ($stages as $stage)
-                                <option value="{{ $stage }}" @selected(old('current_stage') === $stage)>{{ $stage }}</option>
-                            @endforeach
-                        </select>
-                        @error('current_stage')
-                            <p class="text-xs text-danger mt-1">{{ $message }}</p>
-                        @enderror
-                    </div>
-                </div>
+                <x-report-stage-fields />
 
                 <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
                     <label for="next_action" class="bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center">
@@ -193,7 +178,8 @@
                             <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $report->contact_person ?? '—' }}</td>
                             <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $report->contact_person_phone ?? '—' }}</td>
                             <td class="px-4 py-3">
-                                <span class="inline-flex px-2 py-0.5 rounded-full bg-brand-50 text-brand-800 text-xs font-medium">{{ $report->current_stage }}</span>
+                                <span class="block text-xs text-ink-faint">{{ $report->stageHeading() }}</span>
+                                <span class="inline-flex px-2 py-0.5 rounded-full bg-brand-50 text-brand-800 text-xs font-medium">{{ $report->current_stage }}</span>@if ($report->document_path) <a href="{{ route('reports.document', $report) }}" class="text-xs text-brand-700 underline">{{ \App\Support\ClientReportOptions::DOCUMENT_STAGES[$report->stage] ?? 'Document' }}</a>@endif
                             </td>
                             <td class="px-4 py-3 max-w-xs">
                                 <div class="line-clamp-3 text-ink-muted">{{ $report->outcome }}</div>

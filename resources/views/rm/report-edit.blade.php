@@ -10,7 +10,7 @@
             You can edit a report for 24 hours after logging it. This one can be edited until {{ $report->created_at->copy()->addHours(24)->format('d M Y, g:i A') }}.
         </div>
 
-        <form method="POST" action="{{ route($routePrefix.'.reports.update', $report) }}" class="space-y-6">
+        <form method="POST" action="{{ route($routePrefix.'.reports.update', $report) }}" enctype="multipart/form-data" class="space-y-6">
             @csrf
             @method('PUT')
 
@@ -96,22 +96,7 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
-                    <label for="current_stage" class="bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center">
-                        Current Stage <span class="text-danger ml-1">*</span>
-                    </label>
-                    <div class="px-4 py-2 flex flex-col justify-center">
-                        <select id="current_stage" name="current_stage" required class="w-full border-0 focus:ring-0 text-sm py-1.5 px-0 text-ink">
-                            <option value="">Select…</option>
-                            @foreach ($stages as $stage)
-                                <option value="{{ $stage }}" @selected(old('current_stage', $report->current_stage) === $stage)>{{ $stage }}</option>
-                            @endforeach
-                        </select>
-                        @error('current_stage')
-                            <p class="text-xs text-danger mt-1">{{ $message }}</p>
-                        @enderror
-                    </div>
-                </div>
+                <x-report-stage-fields :report="$report" />
 
                 <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
                     <label for="next_action" class="bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center">

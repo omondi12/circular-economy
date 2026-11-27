@@ -13,7 +13,10 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Daily engagement reports - the admin-side data-entry surface for
@@ -39,12 +42,14 @@ class ClientReportController extends Controller
             'q' => $request->string('q')->toString() ?: null,
             'rm_id' => $request->string('rm_id')->toString() ?: null,
             'current_stage' => $request->string('current_stage')->toString() ?: null,
+            'stage' => array_key_exists($request->string('stage')->toString(), ClientReportOptions::mainStages()) ? $request->string('stage')->toString() : null,
         ];
 
         $reports = ClientReport::query()
             ->with(['client', 'rm', 'createdBy'])
             ->when($filters['q'], fn ($q, $v) => $q->whereHas('client', fn ($cq) => $cq->where('name', 'like', "%{$v}%")))
             ->when($filters['rm_id'], fn ($q, $v) => $q->where('rm_id', $v))
+            ->when($filters['stage'], fn ($q, $v) => $q->where('stage', $v))
             ->when($filters['current_stage'], fn ($q, $v) => $q->where('current_stage', $v))
             ->orderByDesc('report_date')
             ->orderByDesc('id')
@@ -56,6 +61,7 @@ class ClientReportController extends Controller
             'filters' => $filters,
             'rms' => User::assignableRms()->orderBy('name')->get(),
             'stages' => ClientReportOptions::STAGES,
+            'mainStages' => ClientReportOptions::mainStages(),
             'totalReports' => ClientReport::count(),
             'lastByRm' => app(ReportActivity::class)->lastByRm(),
         ]);
@@ -96,7 +102,7 @@ class ClientReportController extends Controller
 
     public function store(Request $request, StateCorporation $client): RedirectResponse
     {
-        $data = $request->validate($this->reportRules());
+        $data = $this->validatedReport($request);
 
         $report = $client->reports()->create([
             ...$data,
@@ -136,7 +142,7 @@ class ClientReportController extends Controller
     {
         $this->authorizeReportEdit($report);
 
-        $data = $request->validate($this->reportRules());
+        $data = $this->validatedReport($request, $report);
 
         $report->update($data);
 
@@ -203,7 +209,7 @@ class ClientReportController extends Controller
     {
         $this->authorizeOwnClient($client);
 
-        $data = $request->validate($this->reportRules());
+        $data = $this->validatedReport($request);
         $user = $request->user();
 
         $report = $client->reports()->create([
@@ -247,7 +253,7 @@ class ClientReportController extends Controller
     {
         $this->authorizeRmReportEdit($report);
 
-        $data = $request->validate($this->reportRules());
+        $data = $this->validatedReport($request, $report);
         // The RM edit form has no RM picker (it's always them, same as
         // rmStore()) - drop the key entirely rather than let the absent
         // field's null wipe out the rm_id set at creation.
@@ -306,11 +312,59 @@ class ClientReportController extends Controller
             'contact_person' => ['nullable', 'string', 'max:255'],
             'contact_person_phone' => ['nullable', 'string', 'max:30'],
             'outcome' => ['required', 'string', 'max:2000'],
-            'current_stage' => ['required', Rule::in(ClientReportOptions::STAGES)],
+            'lot' => ['required', 'integer', Rule::in(array_keys(ClientReportOptions::LOTS))],
+            'stage_choice' => ['required', 'string', 'max:200'],
+            'document' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,xls,xlsx,csv,doc,docx'],
             'next_action' => ['nullable', 'string', 'max:255'],
             'follow_up_date' => ['nullable', 'date'],
             'comments' => ['nullable', 'string', 'max:2000'],
         ];
+    }
+
+    /**
+     * The report's fields from the form (2026-11-27): the lot, then the stage picked as "main::sub" from that lot's
+     * pipeline, split into stage and current_stage. A document (auction list, invoice) is kept only at the stages that
+     * take one; a new one replaces the old.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException when the stage is not one of the lot's
+     */
+    private function validatedReport(Request $request, ?ClientReport $existing = null): array
+    {
+        $data = $request->validate($this->reportRules());
+        [$stage, $sub] = array_pad(explode('::', $data['stage_choice'], 2), 2, '');
+
+        if (! ClientReportOptions::isValid((int) $data['lot'], $stage, $sub)) {
+            throw ValidationException::withMessages(['stage_choice' => 'Pick a stage from the lot\'s list.']);
+        }
+
+        unset($data['stage_choice'], $data['document']);
+        $data += ['stage' => $stage, 'current_stage' => $sub];
+        $data['lot'] = (int) $data['lot'];
+
+        if ($request->hasFile('document') && array_key_exists($stage, ClientReportOptions::DOCUMENT_STAGES)) {
+            $file = $request->file('document');
+            $data['document_path'] = $file->store('report-documents', 'local');
+            $data['document_original_filename'] = $file->getClientOriginalName();
+
+            if ($existing?->document_path) {
+                Storage::disk('local')->delete($existing->document_path);
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * A report's document (auction list or invoice), streamed from private storage: for signed-in users and the
+     * boss's dashboard link, like the reports themselves.
+     */
+    public function document(ClientReport $report): StreamedResponse
+    {
+        abort_unless($report->document_path && Storage::disk('local')->exists($report->document_path), 404);
+
+        return Storage::disk('local')->response($report->document_path, $report->document_original_filename);
     }
 
     /**
