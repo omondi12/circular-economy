@@ -527,6 +527,12 @@ class DashboardController extends Controller
      * The public "Supervisors" register - each supervisor's team size and
      * the total clients under them. Behind the homepage's Supervisors stat
      * card, which linked nowhere until now (2026-09-07).
+     *
+     * After the supervisors, "Unassigned" (2026-11-27, the boss: "Supervisor
+     * Number 11"): the active RMs with no supervisor and the clients they
+     * hold, and the accounts with no RM at all - state corporations nobody
+     * covers and government bodies (ministries, state departments,
+     * institutions) with no RM.
      */
     public function supervisorsIndex(): View
     {
@@ -543,7 +549,17 @@ class DashboardController extends Controller
                 ];
             });
 
-        return view('supervisors.index', ['supervisors' => $supervisors]);
+        $rmsWithout = User::orphanedRms()->where('is_active', true)->pluck('id');
+        $unassigned = [
+            'rmCount' => $rmsWithout->count(),
+            'clientsOfRmsWithout' => $rmsWithout->isEmpty() ? 0 : StateCorporation::assignedToRm($rmsWithout->all())->count(),
+            'corporationsWithoutRm' => StateCorporation::query()->with('ministry.parent')->get()
+                ->filter(fn (StateCorporation $client) => $client->effectiveAssignedRmId() === null)->count(),
+            'bodiesWithoutRm' => GovernmentEntity::query()->whereNull('assigned_rm_id')->count(),
+        ];
+        $unassigned['clientCount'] = $unassigned['clientsOfRmsWithout'] + $unassigned['corporationsWithoutRm'] + $unassigned['bodiesWithoutRm'];
+
+        return view('supervisors.index', ['supervisors' => $supervisors, 'unassigned' => $unassigned]);
     }
 
     /**

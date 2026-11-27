@@ -183,7 +183,8 @@ class Agent360Records
     }
 
     /**
-     * The clients assigned to RMs: state corporations and government entities.
+     * The clients: state corporations and government entities, with their RM or none. Government bodies with no RM
+     * are sent too (2026-11-27), for Agent 360's "Unassigned" on the supervisor tracker.
      *
      * @return list<array<string, mixed>>
      */
@@ -211,7 +212,7 @@ class Agent360Records
             ));
 
         $levels = [GovernmentEntity::LEVEL_MINISTRY => 'Ministry', GovernmentEntity::LEVEL_STATE_DEPARTMENT => 'State department', GovernmentEntity::LEVEL_INSTITUTION => 'Institution'];
-        $entities = GovernmentEntity::query()->whereNotNull('assigned_rm_id')->with('parent')->orderBy('id')->get()
+        $entities = GovernmentEntity::query()->with('parent')->orderBy('id')->get()
             ->map(fn (GovernmentEntity $entity) => $this->record(
                 id: 'ge-'.$entity->id,
                 agentId: $entity->assigned_rm_id,
@@ -224,6 +225,7 @@ class Agent360Records
                     $this->field('type', 'Type of client', $levels[$entity->level] ?? 'Government body'),
                     $this->field('parent', 'Under', $entity->parent?->name),
                     $this->field('contact', 'Contact person', $entity->contact_person_name),
+                    $this->field('rm_status', 'RM', $entity->assigned_rm_id === null ? 'No RM' : ($active->has($entity->assigned_rm_id) ? 'Active RM' : 'Inactive RM')),
                 ],
             ));
 
