@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\OrderBook;
+use App\Services\StagePipeline;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -14,6 +15,9 @@ use Illuminate\Support\Collection;
  * collected = confirmed payments) and disposal service orders (Lot 2, collected = confirmed revenue); by status,
  * supervisor and RM, with orders that have stalled. Every order by default (collecting runs past the month an order
  * was issued); any issue dates, a supervisor or a lot from the filters. On the boss's dashboard link.
+ *
+ * Above the orders, the stage pipeline (StagePipeline, 2026-11-29): where each reported client stands in its lot's
+ * stages, with the clients at each stage. The supervisor and lot filters apply to it; the issue dates do not.
  */
 class LsoExecutionController extends Controller
 {
@@ -22,7 +26,7 @@ class LsoExecutionController extends Controller
      */
     public const STALE_DAYS = 30;
 
-    public function index(Request $request, OrderBook $book): View
+    public function index(Request $request, OrderBook $book, StagePipeline $pipeline): View
     {
         $filters = $this->filters($request);
         $orders = $book->rows()->map(fn (array $o) => $this->execution($o));
@@ -52,6 +56,12 @@ class LsoExecutionController extends Controller
             'byRm' => $live->groupBy(fn ($o) => $o['rm_id'] ?? 0)
                 ->map(fn (Collection $g) => ['rm' => $g->first()['rm'], 'supervisor' => $g->first()['supervisor']] + $this->sums($g))
                 ->sort(fn ($a, $b) => ($b['value'] <=> $a['value']) ?: ($b['count'] <=> $a['count']))->values(),
+            'pipeline' => $pipeline->build(
+                match ($filters['kind']) {
+                    OrderBook::SALE => 1, OrderBook::DISPOSAL => 2, default => null
+                },
+                $filters['supervisor_id'] !== '' ? (int) $filters['supervisor_id'] : null,
+            ),
             'filters' => $filters,
             'supervisors' => $supervisors->pluck('name', 'id'),
         ]);

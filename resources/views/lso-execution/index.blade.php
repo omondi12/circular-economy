@@ -26,7 +26,7 @@
 
     <x-page-header
         title="LSO execution"
-        :subtitle="'How far each order has been executed: the share of its value collected in payments Finance has confirmed. '.number_format($total['count']).' order(s)'.($filters['from'] || $filters['to'] ? ' issued '.($filters['from'] ? 'from '.\Illuminate\Support\Carbon::parse($filters['from'])->format('j M Y').' ' : '').($filters['to'] ? 'to '.\Illuminate\Support\Carbon::parse($filters['to'])->format('j M Y') : 'to today') : '').'.'"
+        :subtitle="'Where each client stands in the stages of its lot, and how far each order has been executed: the share of its value collected in payments Finance has confirmed. '.number_format($total['count']).' order(s)'.($filters['from'] || $filters['to'] ? ' issued '.($filters['from'] ? 'from '.\Illuminate\Support\Carbon::parse($filters['from'])->format('j M Y').' ' : '').($filters['to'] ? 'to '.\Illuminate\Support\Carbon::parse($filters['to'])->format('j M Y') : 'to today') : '').'.'"
         :back="route('dashboard')"
         back-label="Back to dashboard"
     />
@@ -58,6 +58,104 @@
         <x-stat-tile label="Executed" icon="stamp" tone="green" :value="$pct($total['pct'])" :hint="$total['executed'].' order(s) fully executed'" />
         <x-stat-tile label="Stalled" icon="alert-triangle" tone="rose" :value="number_format($total['stale'])" :hint="'Issued '.$stale.'+ days ago, nothing collected'" />
     </div>
+
+    {{-- Stage pipeline (2026-11-29): where each reported client stands in its lot's stages --}}
+    <section class="mb-6" aria-labelledby="pipeline">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="pipeline" class="font-medium text-ink">Stage pipeline <span class="text-sm font-normal text-ink-faint">· {{ number_format($pipeline['clients']) }} client(s), each at the stage of its latest report</span></h2>
+            <a href="{{ route('reports.index') }}" class="text-sm text-brand-700 hover:underline">All reports</a>
+        </div>
+
+        @if ($pipeline['clients'] === 0)
+            <x-empty-state title="No client reports match these filters." />
+        @endif
+
+        @foreach ($pipeline['lots'] as $lot)
+            <div x-data="{ open: null, sub: '' }" class="mb-4 bg-panel border border-border rounded-xl p-5 shadow-sm">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 class="font-medium text-ink">{{ $lot['label'] }}</h3>
+                    <span class="text-sm tabular-nums text-ink-muted">{{ number_format($lot['count']) }} client(s)</span>
+                </div>
+
+                <div @class(['mt-4 grid gap-3', 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' => count($lot['stages']) > 1, 'grid-cols-1' => count($lot['stages']) === 1])>
+                    @foreach ($lot['stages'] as $stage)
+                        @php $share = $lot['count'] > 0 ? round($stage['count'] / $lot['count'] * 100) : 0; @endphp
+                        <button type="button"
+                            x-on:click="open = open === '{{ $stage['key'] }}' ? null : '{{ $stage['key'] }}'; sub = ''"
+                            x-bind:aria-expanded="open === '{{ $stage['key'] }}' ? 'true' : 'false'"
+                            x-bind:class="open === '{{ $stage['key'] }}' ? 'border-brand-600 bg-brand-50' : 'border-border'"
+                            class="rounded-lg border px-4 py-3 text-left transition-colors cursor-pointer">
+                            <span class="block text-xs uppercase tracking-wide text-ink-faint">Stage {{ $stage['number'] }}</span>
+                            <span class="block font-medium text-ink">{{ $stage['label'] }}</span>
+                            <span class="mt-2 block text-2xl font-semibold tabular-nums text-ink">{{ number_format($stage['count']) }}</span>
+                            <span class="block text-xs text-ink-faint">{{ $share }}% of the lot's clients</span>
+                            <span class="mt-2 block h-1.5 overflow-hidden rounded-full bg-panel-muted" aria-hidden="true"><span class="block h-full rounded-full bg-brand-700" style="width: {{ $share }}%"></span></span>
+                        </button>
+                    @endforeach
+                </div>
+
+                @foreach ($lot['stages'] as $stage)
+                    <div x-show="open === '{{ $stage['key'] }}'" x-cloak class="mt-4 border-t border-border pt-3">
+                        <div class="flex flex-wrap items-baseline justify-between gap-2">
+                            <h4 class="font-medium text-ink">Stage {{ $stage['number'] }} · {{ $stage['label'] }}</h4>
+                            <a href="{{ route('reports.index', ['stage' => $stage['key']]) }}" class="text-sm text-brand-700 hover:underline">Every report at this stage</a>
+                        </div>
+
+                        <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Sub-stages">
+                            <button type="button" x-on:click="sub = ''" x-bind:class="sub === '' ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-border text-ink'" class="rounded-full border px-3 py-1 text-xs font-medium cursor-pointer">All · {{ $stage['count'] }}</button>
+                            @foreach ($stage['subs'] as $sub)
+                                <button type="button" x-on:click="sub = @js($sub['label'])" x-bind:class="sub === @js($sub['label']) ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-border {{ $sub['count'] ? 'text-ink' : 'text-ink-faint' }}'" class="rounded-full border px-3 py-1 text-xs font-medium cursor-pointer">{{ $sub['label'] }} · {{ $sub['count'] }}</button>
+                            @endforeach
+                        </div>
+
+                        @if ($stage['count'] === 0)
+                            <p class="mt-4 text-sm text-ink-muted">No client is at this stage yet.</p>
+                        @else
+                            <div class="mt-4 overflow-x-auto">
+                                <table data-stack class="w-full text-sm">
+                                    <thead class="text-left text-ink-faint">
+                                        <tr>
+                                            <th class="py-1 px-2 font-medium">Client</th>
+                                            <th class="py-1 px-2 font-medium">Sub-stage</th>
+                                            <th class="py-1 px-2 font-medium">RM / supervisor</th>
+                                            <th class="py-1 px-2 font-medium">Last report</th>
+                                            <th class="py-1 px-2 font-medium">Next action</th>
+                                            <th class="py-1 font-medium">View</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border">
+                                        @foreach ($stage['clients'] as $c)
+                                            <tr class="align-top" x-show="sub === '' || sub === @js($c['sub'])">
+                                                <td class="py-2 px-2 max-w-xs">
+                                                    @if ($c['client'])<a href="{{ route('state-corporations.show', $c['client']) }}" class="font-medium text-brand-700 hover:underline">{{ $c['client']->name }}</a>@else<span class="text-ink-muted">Client removed</span>@endif
+                                                </td>
+                                                <td class="py-2 px-2">{{ $c['sub'] }}</td>
+                                                <td class="py-2 px-2 whitespace-nowrap">{{ $c['rm']?->name ?? '—' }}<span class="block text-xs text-ink-faint">{{ $c['supervisor']?->name ?? 'No supervisor' }}</span></td>
+                                                <td class="py-2 px-2 whitespace-nowrap tabular-nums">
+                                                    {{ $c['date']?->format('d M Y') ?? '—' }}
+                                                    @if ($c['days'] !== null)<span class="block text-xs text-ink-faint">{{ $c['days'] === 0 ? 'today' : $c['days'].' '.($c['days'] === 1 ? 'day' : 'days').' ago' }}</span>@endif
+                                                </td>
+                                                <td class="py-2 px-2 max-w-xs">
+                                                    <span class="line-clamp-2">{{ $c['next_action'] ?: '—' }}</span>
+                                                    @if ($c['follow_up'])<span class="block text-xs text-ink-faint">Follow up {{ $c['follow_up']->format('d M Y') }}</span>@endif
+                                                </td>
+                                                <td class="py-2 whitespace-nowrap">
+                                                    <a href="{{ route('reports.index', array_filter(['q' => $c['client']?->name])) }}" class="text-brand-700 hover:underline">Reports</a>
+                                                    @if ($c['document'] && $stage['document'])
+                                                        <a href="{{ route('reports.document', $c['report']) }}" class="mt-1 flex items-center gap-1 text-brand-700 hover:underline"><x-icon name="file-text" :size="14" />{{ $stage['document'] }}</a>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @endforeach
+    </section>
 
     @if ($orders->isEmpty())
         <x-empty-state :title="$filtered ? 'No orders match these filters.' : 'No orders yet.'" />
