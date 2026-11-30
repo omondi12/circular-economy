@@ -10,6 +10,8 @@ class ClientReport extends Model
 {
     protected $fillable = [
         'state_corporation_id',
+        'opportunity_id',
+        'contact_id',
         'rm_id',
         'created_by',
         'report_date',
@@ -54,6 +56,11 @@ class ClientReport extends Model
         $number = ClientReportOptions::stageNumber($this->lot, $this->stage ?? 'negotiation');
 
         return ($this->lot ? 'Lot '.$this->lot.' · ' : '').($number ? 'Stage '.$number.' · ' : '').ClientReportOptions::stageLabel($this->stage ?? 'negotiation');
+    }
+
+    public function opportunity(): BelongsTo
+    {
+        return $this->belongsTo(Opportunity::class);
     }
 
     public function client(): BelongsTo

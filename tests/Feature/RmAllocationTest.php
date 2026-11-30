@@ -28,7 +28,7 @@ class RmAllocationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->operator = $this->user('Josephine Kimani', User::ROLE_OPERATIONS);
+        $this->operator = $this->user('Josephine Kimani', User::ROLE_EXECUTION_MANAGER);
         $this->milicent = $this->user('Milicent Morgan', User::ROLE_SUPERVISOR);
     }
 

@@ -2,12 +2,27 @@
 
 namespace App\Models;
 
+use App\Services\PipelineBackfill;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class GovernmentEntity extends Model
 {
+    /**
+     * Every client has a pipeline stage (2026-11-30): a new client starts with an opportunity at Prospecting, lot to
+     * be confirmed.
+     */
+    protected static function booted(): void
+    {
+        static::created(fn (self $client) => app(PipelineBackfill::class)->ensureOpportunity($client));
+    }
+
+    public function opportunities(): HasMany
+    {
+        return $this->hasMany(Opportunity::class, 'government_entity_id');
+    }
+
     public const LEVEL_MINISTRY = 1;
 
     public const LEVEL_STATE_DEPARTMENT = 2;

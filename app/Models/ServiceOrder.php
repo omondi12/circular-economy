@@ -15,6 +15,7 @@ class ServiceOrder extends Model
     protected $fillable = [
         'reference_number',
         'customer_name',
+        'opportunity_id',
         'user_id',
         'order_date',
         'amount_minor',

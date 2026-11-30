@@ -647,7 +647,7 @@ class LsoTest extends TestCase
     public function test_operations_cannot_confirm_or_reject_a_payment_but_can_view_the_finance_index(): void
     {
         $rm = $this->makeRm();
-        $operations = User::factory()->create(['role' => User::ROLE_OPERATIONS, 'phone_number' => '254700000301']);
+        $operations = User::factory()->create(['role' => User::ROLE_EXECUTION_MANAGER, 'phone_number' => '254700000301']);
         $lso = $this->createLso($rm);
         $payment = LsoPayment::create([
             'lso_id' => $lso->id, 'amount_minor' => 1000000, 'collected_at' => now(),

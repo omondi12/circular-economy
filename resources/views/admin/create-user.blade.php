@@ -33,8 +33,16 @@
                                 Office Admin
                             </label>
                             <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
-                                <input type="radio" name="role" value="operations" class="text-brand-700 focus:ring-brand-600">
-                                Operations
+                                <input type="radio" name="role" value="execution_manager" class="text-brand-700 focus:ring-brand-600">
+                                Execution Manager
+                            </label>
+                            <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
+                                <input type="radio" name="role" value="head_of_sales" class="text-brand-700 focus:ring-brand-600">
+                                Head of Sales
+                            </label>
+                            <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
+                                <input type="radio" name="role" value="head_of_operations" class="text-brand-700 focus:ring-brand-600">
+                                Head of Operations
                             </label>
                         </div>
                         </fieldset>

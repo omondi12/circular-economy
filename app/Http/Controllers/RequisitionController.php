@@ -262,7 +262,7 @@ class RequisitionController extends Controller
             'todayStats' => $this->stats($workingDate),
             'workingDate' => Carbon::parse($workingDate),
             'requesterTotals' => $this->requesterTotals(),
-            'requesters' => User::whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR, User::ROLE_OFFICE_ADMIN, User::ROLE_OPERATIONS])->orderBy('name')->get(),
+            'requesters' => User::whereIn('role', User::ASSIGNABLE_ROLES)->orderBy('name')->get(),
             'filters' => $filters,
             'pin' => Setting::get(self::PIN_SETTING_KEY),
         ]);

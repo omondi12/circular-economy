@@ -34,13 +34,14 @@ class User extends Authenticatable
      * oversight authority over each other. Also manages Nawiri Treasury.
      * Widened (2026-09-28) to the rest of /admin too - clients, ministries,
      * state departments, RM performance, assign-rms, team accounts, audit
-     * log - same breadth as ROLE_OPERATIONS, but on top of Requisitions and
+     * log - same breadth as ROLE_EXECUTION_MANAGER, but on top of Requisitions and
      * Treasury rather than instead of them.
      */
     public const ROLE_OFFICE_ADMIN = 'office_admin';
 
     /**
-     * The narrower sibling of Office Admin (2026-09-28, per the boss,
+     * Execution Manager (2026-11-30, the boss: replaces the Operations role, same accounts and access). Was the
+     * narrower sibling of Office Admin (2026-09-28, per the boss,
      * first account is Josephine Kimani): the same run of the rest of
      * /admin - clients, ministries, state departments, RM performance,
      * assign-rms, team accounts, audit log - but deliberately excluded
@@ -48,7 +49,43 @@ class User extends Authenticatable
      * canPayRequisitions() / canEditRequisitions() all omit this role) and
      * from Nawiri Treasury (route stays role:admin,office_admin only).
      */
-    public const ROLE_OPERATIONS = 'operations';
+    public const ROLE_EXECUTION_MANAGER = 'execution_manager';
+
+    /**
+     * Head of Sales (2026-11-30, the same role as Agent 360's): over every supervisor and RM; the final approver of
+     * job orders and closing forms. Sees every team, unlike a supervisor.
+     */
+    public const ROLE_HEAD_OF_SALES = 'head_of_sales';
+
+    /**
+     * Head of Operations (2026-11-30): over the Execution Managers and every job order in execution.
+     */
+    public const ROLE_HEAD_OF_OPERATIONS = 'head_of_operations';
+
+    /**
+     * Every role and its name on screen.
+     *
+     * @var array<string, string>
+     */
+    public const ROLE_LABELS = [
+        self::ROLE_ADMIN => 'Admin',
+        self::ROLE_HEAD_OF_SALES => 'Head of Sales',
+        self::ROLE_SUPERVISOR => 'Supervisor',
+        self::ROLE_RM => 'RM',
+        self::ROLE_HEAD_OF_OPERATIONS => 'Head of Operations',
+        self::ROLE_EXECUTION_MANAGER => 'Execution Manager',
+        self::ROLE_OFFICE_ADMIN => 'Office Admin',
+    ];
+
+    /**
+     * Roles an admin can give an account (every role but Admin).
+     *
+     * @var list<string>
+     */
+    public const ASSIGNABLE_ROLES = [
+        self::ROLE_RM, self::ROLE_SUPERVISOR, self::ROLE_HEAD_OF_SALES,
+        self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_OFFICE_ADMIN,
+    ];
 
     /**
      * Demo accounts (DemoDataSeeder) all share this domain - excluded
@@ -202,9 +239,33 @@ class User extends Authenticatable
         return $this->role === self::ROLE_OFFICE_ADMIN;
     }
 
-    public function isOperations(): bool
+    public function isExecutionManager(): bool
     {
-        return $this->role === self::ROLE_OPERATIONS;
+        return $this->role === self::ROLE_EXECUTION_MANAGER;
+    }
+
+    public function isHeadOfSales(): bool
+    {
+        return $this->role === self::ROLE_HEAD_OF_SALES;
+    }
+
+    public function isHeadOfOperations(): bool
+    {
+        return $this->role === self::ROLE_HEAD_OF_OPERATIONS;
+    }
+
+    /**
+     * Staff who run the admin area without approving money: the heads and Execution Managers. Their own
+     * requisitions need an Office Admin, like Operations' did.
+     */
+    public function isManagementStaff(): bool
+    {
+        return in_array($this->role, [self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
+    }
+
+    public function roleLabel(): string
+    {
+        return self::ROLE_LABELS[$this->role] ?? ucfirst((string) $this->role);
     }
 
     public function canPayRequisitions(): bool
@@ -239,7 +300,7 @@ class User extends Authenticatable
      */
     public function canAccessAdminArea(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OPERATIONS, self::ROLE_OFFICE_ADMIN], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
     /**
@@ -276,7 +337,7 @@ class User extends Authenticatable
      */
     public function canAllocateRms(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_OPERATIONS], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
     /**
@@ -288,7 +349,7 @@ class User extends Authenticatable
      */
     public function canManageStateDepartmentContacts(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_OPERATIONS], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
     /**
@@ -319,7 +380,7 @@ class User extends Authenticatable
             return false;
         }
 
-        if ($requisition->requester?->isOfficeAdmin() || $requisition->requester?->isOperations()) {
+        if ($requisition->requester?->isOfficeAdmin() || $requisition->requester?->isManagementStaff()) {
             return $this->isOfficeAdmin();
         }
 
@@ -386,7 +447,7 @@ class User extends Authenticatable
     public function homeRouteName(): string
     {
         return match ($this->role) {
-            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OPERATIONS => 'admin.dashboard',
+            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS => 'admin.dashboard',
             self::ROLE_OFFICE_ADMIN => 'admin.requisitions.index',
             default => 'rm.dashboard',
         };
@@ -395,7 +456,7 @@ class User extends Authenticatable
     public function homeLabel(): string
     {
         return match ($this->role) {
-            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OPERATIONS => 'Admin',
+            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS => 'Admin',
             self::ROLE_OFFICE_ADMIN => 'Requisitions',
             default => 'My Dashboard',
         };
@@ -434,7 +495,7 @@ class User extends Authenticatable
                 ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
-            $this->isOperations() => [
+            $this->isManagementStaff() => [
                 ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
                 ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
                 ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],

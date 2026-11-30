@@ -11,6 +11,7 @@ use App\Models\LsoLot;
 use App\Models\LsoPayment;
 use App\Models\Requisition;
 use App\Models\RmTarget;
+use App\Models\ServiceOrder;
 use App\Models\StateCorporation;
 use App\Models\User;
 use App\Support\PhoneNumber;
@@ -38,7 +39,7 @@ class AdminController extends Controller
     {
         $viewer = auth()->user();
         $isSupervisor = $viewer->isSupervisor();
-        $isOperations = $viewer->isOperations();
+        $isExecutionManager = $viewer->isManagementStaff();
         $rmIds = $isSupervisor ? $viewer->rms()->pluck('id') : null;
 
         // LSO financial summary for the dashboard's KPI tiles - the exact
@@ -88,7 +89,7 @@ class AdminController extends Controller
             // point the Requisitions tile at its own request form instead
             // of the approval page it can't reach (2026-09-28) - same as
             // Supervisor's requisitions tile already does.
-            'isOperations' => $isOperations,
+            'isExecutionManager' => $isExecutionManager,
             'userCount' => $isSupervisor
                 ? User::where('supervisor_id', $viewer->id)->count()
                 : User::where('role', User::ROLE_RM)->count(),
@@ -109,7 +110,7 @@ class AdminController extends Controller
             // pending requests instead, since neither approves for
             // themselves here - the tile links to a different page for
             // each (see admin/dashboard.blade.php).
-            'requisitionPendingCount' => ($isSupervisor || $isOperations)
+            'requisitionPendingCount' => ($isSupervisor || $isExecutionManager)
                 ? Requisition::where('requester_id', $viewer->id)->where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count()
                 : Requisition::where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count(),
             'lsoCount' => $lsos->count(),
@@ -141,7 +142,7 @@ class AdminController extends Controller
 
         $users = $viewer->isSupervisor()
             ? User::visibleRmsFor($viewer)->orderBy('name')->get()
-            : User::whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR, User::ROLE_OFFICE_ADMIN, User::ROLE_OPERATIONS])
+            : User::whereIn('role', User::ASSIGNABLE_ROLES)
                 ->with('supervisor')->orderBy('role')->orderBy('name')->get();
 
         return view('admin.users', ['users' => $users]);
@@ -178,7 +179,7 @@ class AdminController extends Controller
         ];
 
         if ($viewer->isAdmin()) {
-            $rules['role'] = ['required', Rule::in([User::ROLE_RM, User::ROLE_SUPERVISOR, User::ROLE_OFFICE_ADMIN, User::ROLE_OPERATIONS])];
+            $rules['role'] = ['required', Rule::in(User::ASSIGNABLE_ROLES)];
             $rules['supervisor_id'] = ['nullable', 'integer', 'exists:users,id'];
         }
 
@@ -200,12 +201,7 @@ class AdminController extends Controller
             'supervisor' => $user->supervisor?->name,
         ]);
 
-        $roleLabel = match (true) {
-            $user->isSupervisor() => 'Supervisor',
-            $user->isOfficeAdmin() => 'Office Admin',
-            $user->isOperations() => 'Operations',
-            default => 'RM',
-        };
+        $roleLabel = $user->roleLabel();
 
         return redirect()->route('admin.users')->with('status', "{$roleLabel} account created for {$user->name}.");
     }
@@ -237,6 +233,11 @@ class AdminController extends Controller
     {
         abort_unless(auth()->user()->isAdmin(), 403);
         abort_if($user->isAdmin(), 403);
+
+        // An RM's orders outlive their account (2026-11-30): deactivate instead of deleting
+        if (Lso::where('user_id', $user->id)->exists() || ServiceOrder::where('user_id', $user->id)->exists()) {
+            return back()->with('error', "{$user->name} has LSOs or service orders, so the account can't be deleted. Deactivate it instead.");
+        }
 
         $name = $user->name;
         $role = $user->role;
@@ -287,7 +288,7 @@ class AdminController extends Controller
         ];
 
         if ($viewer->isAdmin()) {
-            $rules['role'] = ['required', Rule::in([User::ROLE_RM, User::ROLE_SUPERVISOR, User::ROLE_OFFICE_ADMIN, User::ROLE_OPERATIONS])];
+            $rules['role'] = ['required', Rule::in(User::ASSIGNABLE_ROLES)];
             $rules['supervisor_id'] = ['nullable', 'integer', 'exists:users,id'];
         }
 
@@ -880,7 +881,7 @@ class AdminController extends Controller
 
         $who = $viewer->isSupervisor()
             ? User::where('supervisor_id', $viewer->id)->orWhere('id', $viewer->id)
-            : User::whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR, User::ROLE_OFFICE_ADMIN, User::ROLE_ADMIN, User::ROLE_OPERATIONS]);
+            : User::whereIn('role', [...User::ASSIGNABLE_ROLES, User::ROLE_ADMIN]);
 
         return view('admin.audit-log', [
             'entries' => $entries,

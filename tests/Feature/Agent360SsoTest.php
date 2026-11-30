@@ -49,7 +49,7 @@ class Agent360SsoTest extends TestCase
         foreach ([
             [User::ROLE_SUPERVISOR, 'admin.dashboard'],
             [User::ROLE_ADMIN, 'admin.dashboard'],
-            [User::ROLE_OPERATIONS, 'admin.dashboard'],
+            [User::ROLE_EXECUTION_MANAGER, 'admin.dashboard'],
             [User::ROLE_OFFICE_ADMIN, 'admin.requisitions.index'],
         ] as $i => [$role, $home]) {
             $user = User::factory()->create(['role' => $role, 'phone_number' => '25470000041'.$i, 'is_active' => true]);

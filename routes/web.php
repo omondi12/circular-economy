@@ -137,7 +137,7 @@ Route::prefix('supervisor')->name('supervisor.')->middleware(['auth', 'role:supe
 // Supervisors, Office Admins and Operations all request for themselves
 // (2026-09-28); admins can reach it too (harmless, they just won't have
 // anything to request in practice).
-Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:rm,supervisor,office_admin,admin,operations'])->group(function () {
+Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:rm,supervisor,office_admin,admin,execution_manager,head_of_sales,head_of_operations'])->group(function () {
     Route::get('/', [RequisitionController::class, 'mine'])->name('mine');
     Route::post('/', [RequisitionController::class, 'store'])->name('store');
 });
@@ -147,10 +147,10 @@ Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:
 // own login so their actions are attributed to them, not shared credentials.
 // Operations gets the same breadth too (2026-09-28), deliberately excluded
 // from Requisitions/Facilitation and Nawiri Treasury - see the
-// ROLE_OPERATIONS docblock on the User model. Office Admin also gets it
+// ROLE_EXECUTION_MANAGER docblock on the User model. Office Admin also gets it
 // (2026-09-28) - unlike Operations, on top of their existing Requisitions
 // and Nawiri Treasury access, not instead of it.
-Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,operations,office_admin'])->group(function () {
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,execution_manager,office_admin,head_of_sales,head_of_operations'])->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::get('/users', [AdminController::class, 'users'])->name('users');
     Route::get('/users/create', [AdminController::class, 'createUser'])->name('users.create');

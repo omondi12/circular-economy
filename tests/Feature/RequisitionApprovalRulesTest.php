@@ -25,7 +25,7 @@ class RequisitionApprovalRulesTest extends TestCase
     {
         $nancy = $this->user(User::ROLE_OFFICE_ADMIN, '254700000701');
         $otherOfficeAdmin = $this->user(User::ROLE_OFFICE_ADMIN, '254700000702');
-        $operations = $this->user(User::ROLE_OPERATIONS, '254700000703');
+        $operations = $this->user(User::ROLE_EXECUTION_MANAGER, '254700000703');
 
         $this->assertTrue($nancy->canApproveRequisition($this->requestBy($otherOfficeAdmin)));
         $this->assertTrue($nancy->canApproveRequisition($this->requestBy($operations)));
@@ -38,7 +38,7 @@ class RequisitionApprovalRulesTest extends TestCase
         $rm = $this->user(User::ROLE_RM, '254700000705');
 
         $this->assertFalse($supervisor->canApproveRequisition($this->requestBy($this->user(User::ROLE_OFFICE_ADMIN, '254700000706'))));
-        $this->assertFalse($supervisor->canApproveRequisition($this->requestBy($this->user(User::ROLE_OPERATIONS, '254700000707'))));
+        $this->assertFalse($supervisor->canApproveRequisition($this->requestBy($this->user(User::ROLE_EXECUTION_MANAGER, '254700000707'))));
         $this->assertTrue($supervisor->canApproveRequisition($this->requestBy($rm)));
     }
 }

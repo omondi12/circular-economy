@@ -82,9 +82,9 @@
             <x-stat-tile label="RM Performance" value="View" :hint="$isSupervisor ? 'Ministries and activity per RM on your team' : 'Ministries and activity per RM'" icon="landmark" tone="rose" :href="route('admin.rm-performance')" />
             <x-stat-tile
                 label="Requisitions" :value="number_format($requisitionPendingCount)"
-                :hint="($isSupervisor || $isOperations) ? 'My pending transport/airtime requests' : 'Pending transport/airtime requests to approve'"
+                :hint="($isSupervisor || $isExecutionManager) ? 'My pending transport/airtime requests' : 'Pending transport/airtime requests to approve'"
                 icon="calendar" tone="teal"
-                :href="($isSupervisor || $isOperations) ? route('requisitions.mine') : route('admin.requisitions.index')"
+                :href="($isSupervisor || $isExecutionManager) ? route('requisitions.mine') : route('admin.requisitions.index')"
             />
         </div>
 
@@ -105,7 +105,7 @@
             <a href="{{ route('admin.audit-log') }}" class="btn btn-secondary">
                 <x-icon name="scale" size="15" /> Audit Log
             </a>
-            @unless ($isSupervisor || $isOperations)
+            @unless ($isSupervisor || $isExecutionManager)
                 <a href="{{ route('admin.nawiri-treasury.edit') }}" class="btn btn-secondary">
                     <x-icon name="building-bank" size="15" /> Nawiri Treasury
                 </a>
