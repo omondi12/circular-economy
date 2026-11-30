@@ -155,13 +155,13 @@ class Opportunity extends Model
     }
 
     /**
-     * Qualified (2026-11-30, the boss): contact established, the client assessed and given a Go, a genuine
-     * opportunity approaching conversion and being prepared for handover to Execution. Open, past the Go decision or
-     * at Negotiation or later. Not yet business secured: that is an approved job order.
+     * Qualified (2026-11-30, the boss): contact established, the client assessed and qualified, a genuine
+     * opportunity approaching conversion and being prepared for handover to Execution. Open, at Negotiation or later.
+     * Not yet business secured: that is an approved job order.
      */
     public function isQualified(): bool
     {
-        return $this->isOpen() && (SalesPipeline::stageIndex($this->stage) >= SalesPipeline::stageIndex(SalesPipeline::NEGOTIATION) || $this->go_no_go === 'go');
+        return $this->isOpen() && SalesPipeline::stageIndex($this->stage) >= SalesPipeline::stageIndex(SalesPipeline::NEGOTIATION);
     }
 
     public function isOpen(): bool

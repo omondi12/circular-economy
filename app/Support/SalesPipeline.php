@@ -143,7 +143,7 @@ class SalesPipeline
     public const EXIT_CRITERIA = [
         self::PROSPECTING => ['Decision-maker or procurement contact captured', 'First successful contact logged'],
         self::ENGAGEMENT => ['Meeting held or substantive discussion logged', 'Client interest recorded', 'Disposal need identified (asset or waste types, rough quantity)'],
-        self::PROPOSAL => ['Circular, introduction letter and compliance documents recorded', 'BOS or disposal plan status recorded', 'Go decision by the supervisor'],
+        self::PROPOSAL => ['Circular, introduction letter and compliance documents recorded', 'BOS or disposal plan status recorded', 'Client decided to proceed'],
         self::NEGOTIATION => ['Price, terms and procurement route agreed or documented'],
         self::CONTRACTING => ['Award letter, LSO, service order or agreement reference captured'],
         self::CLOSING => [],

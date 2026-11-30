@@ -23,7 +23,7 @@
             <p class="mt-1 text-ink-muted">About to enter the execution stage:</p>
             <ul class="mt-2 flex flex-col gap-1 text-ink">
                 <li>Contact established</li>
-                <li>Client assessed and qualified (Go given)</li>
+                <li>Client assessed and qualified</li>
                 <li>Genuine business opportunity identified</li>
                 <li>Being prepared for handover to Execution</li>
             </ul>
@@ -43,7 +43,7 @@
                                 <td class="py-2 text-ink-muted">{{ $q['readiness'] }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="4" class="py-2 text-ink-muted">No client is qualified yet. A client becomes qualified when the supervisor gives a Go at Proposal and Compliance.</td></tr>
+                            <tr><td colspan="4" class="py-2 text-ink-muted">No client is qualified yet. A client becomes qualified when it reaches Negotiation.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

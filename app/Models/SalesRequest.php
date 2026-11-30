@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  */
 class SalesRequest extends Model
 {
-    public const TYPES = ['job_order' => 'Job order', 'closing' => 'Account closing', 'delete' => 'Delete account'];
+    public const TYPES = ['job_order' => 'Job order', 'job_order_cancel' => 'Cancel a job order', 'closing' => 'Account closing', 'delete' => 'Delete account'];
 
     public const STATUSES = [
         'draft' => 'Draft', 'submitted' => 'With the supervisor', 'supervisor_approved' => 'With the Head of Sales',

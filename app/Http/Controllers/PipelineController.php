@@ -39,7 +39,7 @@ class PipelineController extends Controller
             'supervisor_id' => ctype_digit((string) $request->query('supervisor_id')) ? (int) $request->query('supervisor_id') : null,
             'q' => trim((string) $request->query('q')) ?: null,
             'view' => $request->query('view') === 'list' ? 'list' : 'board',
-            'flag' => in_array($request->query('flag'), ['stale', 'review', 'unclassified', 'orphan', 'go_no_go', 'qualified'], true) ? $request->query('flag') : null,
+            'flag' => in_array($request->query('flag'), ['stale', 'review', 'unclassified', 'orphan', 'qualified'], true) ? $request->query('flag') : null,
         ];
 
         $opportunities = $this->service->visibleTo($user)->open()
@@ -51,7 +51,6 @@ class PipelineController extends Controller
             ->when($filters['q'], fn ($q, $v) => $q->where(fn ($w) => $w->whereHas('stateCorporation', fn ($c) => $c->where('name', 'like', "%{$v}%"))->orWhereHas('governmentEntity', fn ($e) => $e->where('name', 'like', "%{$v}%"))))
             ->when($filters['flag'] === 'review', fn ($q) => $q->where('review_stage', true))
             ->when($filters['flag'] === 'unclassified', fn ($q) => $q->where('lot', 0))
-            ->when($filters['flag'] === 'go_no_go', fn ($q) => $q->where('go_no_go', 'pending'))
             ->orderByDesc('stage_changed_at')
             ->get();
 
@@ -87,7 +86,6 @@ class PipelineController extends Controller
             'requests' => SalesRequest::where('opportunity_id', $opportunity->id)->latest()->get(),
             'jobOrders' => JobOrder::where('opportunity_id', $opportunity->id)->latest()->get(),
             'canManage' => $this->service->canManage($user, $opportunity),
-            'canOverride' => $this->service->canOverride($user, $opportunity),
             'isOwner' => $opportunity->ownerRmId() === $user->id || $user->isAdmin(),
         ]);
     }
@@ -100,20 +98,11 @@ class PipelineController extends Controller
             'note' => ['required', 'string', 'max:2000'],
             'criteria' => ['nullable', 'array'],
             'criteria.*' => ['string'],
-            'override' => ['nullable', 'boolean'],
         ]);
 
-        $this->service->changeStage($opportunity, $data['stage'], $request->user(), $data['note'], $data['criteria'] ?? [], (bool) ($data['override'] ?? false));
+        $this->service->changeStage($opportunity, $data['stage'], $request->user(), $data['note'], $data['criteria'] ?? []);
 
         return back()->with('status', 'Moved to '.SalesPipeline::STAGES[$data['stage']].'.');
-    }
-
-    public function goNoGo(Request $request, Opportunity $opportunity): RedirectResponse
-    {
-        $data = $request->validate(['decision' => ['required', Rule::in(['go', 'no_go'])], 'note' => ['required', 'string', 'min:5', 'max:1000']]);
-        $this->service->decideGoNoGo($opportunity, $data['decision'], $request->user(), $data['note']);
-
-        return back()->with('status', $data['decision'] === 'go' ? 'Go recorded.' : 'No-Go recorded; the opportunity is closed as lost.');
     }
 
     public function storeNextAction(Request $request, Opportunity $opportunity): RedirectResponse
@@ -169,7 +158,7 @@ class PipelineController extends Controller
     }
 
     /**
-     * The supervisor's queue: reports to review, Go/No-Go decisions, RMs asking for help, requests to approve,
+     * The supervisor's queue: reports to review, RMs asking for help, requests to approve,
      * RMs with no activity, and (for the Head of Sales and admins) clients needing another RM and bad follow-up dates.
      */
     public function review(Request $request): View
@@ -187,7 +176,6 @@ class PipelineController extends Controller
         return view('pipeline.review', [
             'broad' => $broad,
             'reports' => $reports,
-            'goNoGo' => $opportunities->where('go_no_go', 'pending')->where('stage', SalesPipeline::PROPOSAL),
             'needsHelp' => $reports->where('needs_help', true),
             'flagged' => $reports->filter(fn ($r) => ! empty($r->intel['flag_duplicate'])),
             'pendingRequests' => SalesRequest::pending()->with('submitter')->get()->filter(fn ($r) => app(ApprovalService::class)->canAct($user, $r)),

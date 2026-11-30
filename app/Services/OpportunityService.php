@@ -67,14 +67,6 @@ class OpportunityService
     }
 
     /**
-     * May override the stage order or decide Go/No-Go: the owner's supervisor, the Head of Sales, an admin.
-     */
-    public function canOverride(User $user, Opportunity $opportunity): bool
-    {
-        return $user->isAdmin() || $user->isHeadOfSales() || ($user->isSupervisor() && $this->canManage($user, $opportunity));
-    }
-
-    /**
      * The client's opportunity for a lot. A "to be confirmed" opportunity takes the lot the first time one is chosen
      * (the Classify lot step); otherwise a new one starts at Prospecting.
      */
@@ -103,15 +95,15 @@ class OpportunityService
     }
 
     /**
-     * Move an open opportunity to another stage. Forward one step needs the stage's exit criteria ticked (and a Go
-     * decision to leave Proposal); going back needs a reason; skipping stages needs an override by a supervisor,
-     * the Head of Sales or an admin. Won only comes from an approved job order.
+     * Move an open opportunity to another stage, forward, back or skipping, with a note (2026-11-30, the boss: no
+     * supervisor approval between stages; approval is only for job orders and their cancellation). The stage's exit
+     * criteria are a checklist: the ones ticked are kept in the history note. Won only comes from an approved job order.
      *
      * @param  list<string>  $criteria  the exit criteria ticked
      *
      * @throws ValidationException
      */
-    public function changeStage(Opportunity $opportunity, string $to, User $actor, string $note, array $criteria = [], bool $override = false): void
+    public function changeStage(Opportunity $opportunity, string $to, User $actor, string $note, array $criteria = []): void
     {
         $fail = fn (string $message) => throw ValidationException::withMessages(['stage' => $message]);
 
@@ -125,52 +117,10 @@ class OpportunityService
             $fail('Write a note on why the stage changes.');
         }
 
-        $from = SalesPipeline::stageIndex($opportunity->stage);
-        $target = SalesPipeline::stageIndex($to);
-        $source = 'rm';
+        $back = SalesPipeline::stageIndex($to) < SalesPipeline::stageIndex($opportunity->stage);
+        $ticked = array_values(array_intersect(SalesPipeline::EXIT_CRITERIA[$opportunity->stage], $criteria));
 
-        if ($target > $from + 1 || $override) {
-            if (! $this->canOverride($actor, $opportunity)) {
-                $fail('Skipping stages needs your supervisor, the Head of Sales or an admin.');
-            }
-            $source = 'admin';
-        } elseif ($target === $from + 1) {
-            $missing = array_diff(SalesPipeline::EXIT_CRITERIA[$opportunity->stage], $criteria);
-            if ($opportunity->stage === SalesPipeline::PROPOSAL) {
-                $missing = array_diff($missing, ['Go decision by the supervisor']);
-                if ($opportunity->go_no_go !== 'go') {
-                    $fail('Proposal and Compliance needs a Go decision by the supervisor first.');
-                }
-            }
-            if ($missing !== []) {
-                $fail('Tick every exit criterion first: '.implode('; ', $missing).'.');
-            }
-        }
-
-        if ($to === SalesPipeline::PROPOSAL && $opportunity->go_no_go === null) {
-            $opportunity->go_no_go = 'pending';
-        }
-
-        $opportunity->moveTo(['stage' => $to], $source, ($target < $from ? 'Moved back: ' : '').trim($note), $actor->id);
-    }
-
-    /**
-     * The supervisor's Go/No-Go at Proposal and Compliance. No-Go closes the opportunity as lost.
-     *
-     * @throws ValidationException
-     */
-    public function decideGoNoGo(Opportunity $opportunity, string $decision, User $actor, string $note): void
-    {
-        if (! $this->canOverride($actor, $opportunity)) {
-            throw ValidationException::withMessages(['decision' => 'Only the supervisor, the Head of Sales or an admin decides Go or No-Go.']);
-        }
-        if ($opportunity->stage !== SalesPipeline::PROPOSAL || ! $opportunity->isOpen()) {
-            throw ValidationException::withMessages(['decision' => 'Go/No-Go is decided at Proposal and Compliance.']);
-        }
-
-        $opportunity->go_no_go = $decision === 'go' ? 'go' : 'no_go';
-        $opportunity->outcome_reason = $decision === 'go' ? null : 'No-Go: '.$note;
-        $opportunity->moveTo($decision === 'go' ? [] : ['outcome' => 'lost'], 'approval', ($decision === 'go' ? 'Go: ' : 'No-Go: ').$note, $actor->id);
+        $opportunity->moveTo(['stage' => $to], 'rm', ($back ? 'Moved back: ' : '').trim($note).($ticked ? ' [Done: '.implode('; ', $ticked).']' : ''), $actor->id);
     }
 
     /**

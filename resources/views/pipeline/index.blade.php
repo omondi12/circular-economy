@@ -2,7 +2,7 @@
 <x-layout title="Pipeline">
     @php
         $link = fn (array $change) => route('pipeline.index', array_filter(array_merge($filters, $change), fn ($v) => $v !== null && $v !== ''));
-        $flags = ['stale' => 'Stale', 'review' => 'Review stage', 'unclassified' => 'Lot to classify', 'go_no_go' => 'Go/No-Go pending', 'orphan' => 'Needs another RM', 'qualified' => 'Qualified (before execution)'];
+        $flags = ['stale' => 'Stale', 'review' => 'Review stage', 'unclassified' => 'Lot to classify', 'orphan' => 'Needs another RM', 'qualified' => 'Qualified (before execution)'];
     @endphp
 
     <x-page-header title="Pipeline" :subtitle="number_format($rows->count()).' open opportunit'.($rows->count() === 1 ? 'y' : 'ies').'. Each client and lot has one; its stage changes only on its page.'">
@@ -48,7 +48,6 @@
                                     @if ($row['opportunity']->status !== 'active')<span class="rounded-full px-2 py-0.5 bg-gold-100 text-gold-700">{{ SalesPipeline::STATUSES[$row['opportunity']->status] }}</span>@endif
                                     @if ($row['overdue'])<span class="rounded-full px-2 py-0.5 bg-red-50 text-red-700">Overdue action</span>@endif
                                     @if ($row['stale'])<span class="rounded-full px-2 py-0.5 bg-red-50 text-red-700">Stale</span>@endif
-                                    @if ($row['opportunity']->go_no_go === 'pending')<span class="rounded-full px-2 py-0.5 bg-gold-100 text-gold-700">Go/No-Go</span>@endif
                                     @if ($row['orphan'])<span class="rounded-full px-2 py-0.5 bg-red-50 text-red-700">Needs RM</span>@endif
                                     <span class="text-ink-faint">{{ $row['days'] }}d in stage</span>
                                 </span>

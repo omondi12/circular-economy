@@ -36,7 +36,7 @@ class BusinessFlow
         $steps = [
             ['key' => 'contact', 'label' => 'Contact established', 'hint' => 'Engaging, not yet qualified',
                 'count' => $open->filter(fn ($o) => $index($o) >= 1 && ! $o->isQualified())->count()],
-            ['key' => 'qualified', 'label' => 'Client qualified', 'hint' => 'Go given, negotiating',
+            ['key' => 'qualified', 'label' => 'Client qualified', 'hint' => 'Negotiating terms',
                 'count' => $qualified->filter(fn ($o) => $index($o) <= SalesPipeline::stageIndex(SalesPipeline::NEGOTIATION))->count()],
             ['key' => 'opportunity', 'label' => 'Business opportunity identified', 'hint' => 'Contracting or closing',
                 'count' => $qualified->filter(fn ($o) => $index($o) >= SalesPipeline::stageIndex(SalesPipeline::CONTRACTING) && ! $pendingJobOrders->has($o->id))->count()],

@@ -71,9 +71,9 @@ class SalesExecutionFlowTest extends TestCase
         ]);
     }
 
-    private function move(User $user, Opportunity $o, string $to, array $criteria = [], bool $override = false)
+    private function move(User $user, Opportunity $o, string $to, array $criteria = [])
     {
-        return $this->actingAs($user)->post(route('pipeline.move', $o), ['stage' => $to, 'note' => 'Moving on after the meeting', 'criteria' => $criteria, 'override' => $override ? '1' : null]);
+        return $this->actingAs($user)->post(route('pipeline.move', $o), ['stage' => $to, 'note' => 'Moving on after the meeting', 'criteria' => $criteria]);
     }
 
     public function test_the_full_flow_from_report_to_finance_handoff(): void
@@ -82,24 +82,15 @@ class SalesExecutionFlowTest extends TestCase
         $o = $this->client->opportunities()->sole();
         $this->assertSame([1, SalesPipeline::PROSPECTING], [$o->lot, $o->stage]);
 
-        // Forward one stage needs every exit criterion; skipping needs an override the RM doesn't have
-        $this->move($this->rm, $o, SalesPipeline::ENGAGEMENT)->assertSessionHasErrors('stage');
-        $this->move($this->rm, $o, SalesPipeline::NEGOTIATION, override: true)->assertSessionHasErrors('stage');
-        $this->move($this->rm, $o, SalesPipeline::ENGAGEMENT, SalesPipeline::EXIT_CRITERIA[SalesPipeline::PROSPECTING])->assertSessionHasNoErrors();
-        $this->move($this->rm, $o->fresh(), SalesPipeline::PROPOSAL, SalesPipeline::EXIT_CRITERIA[SalesPipeline::ENGAGEMENT])->assertSessionHasNoErrors();
+        // No supervisor approval between stages (the boss): the RM moves forward, back or skips with a note
+        $this->move($this->rm, $o, SalesPipeline::ENGAGEMENT, [])->assertSessionHasNoErrors();
+        $this->actingAs($this->rm)->post(route('pipeline.move', $o), ['stage' => SalesPipeline::PROPOSAL, 'note' => ''])->assertSessionHasErrors();
+        $this->move($this->rm, $o->fresh(), SalesPipeline::NEGOTIATION, SalesPipeline::EXIT_CRITERIA[SalesPipeline::ENGAGEMENT])->assertSessionHasNoErrors();
+        $this->assertStringContainsString('Done: Meeting held', $o->fresh()->history->last()->note);
+        $this->move($this->rm, $o->fresh(), SalesPipeline::CLOSING)->assertSessionHasNoErrors();
         $o->refresh();
-        $this->assertSame('pending', $o->go_no_go);
-
-        // Proposal needs the supervisor's Go
-        $this->move($this->rm, $o, SalesPipeline::NEGOTIATION, SalesPipeline::EXIT_CRITERIA[SalesPipeline::PROPOSAL])->assertSessionHasErrors('stage');
-        $this->actingAs($this->rm)->post(route('pipeline.go-no-go', $o), ['decision' => 'go', 'note' => 'Looks good'])->assertSessionHasErrors('decision');
-        $this->actingAs($this->supervisor)->post(route('pipeline.go-no-go', $o), ['decision' => 'go', 'note' => 'Strong case, go'])->assertSessionHasNoErrors();
-        $this->move($this->rm, $o->fresh(), SalesPipeline::NEGOTIATION, SalesPipeline::EXIT_CRITERIA[SalesPipeline::PROPOSAL])->assertSessionHasNoErrors();
-
-        // The supervisor may skip with an override; it is logged as one
-        $this->move($this->supervisor, $o->fresh(), SalesPipeline::CLOSING, override: true)->assertSessionHasNoErrors();
-        $o->refresh();
-        $this->assertSame([SalesPipeline::CLOSING, 'admin'], [$o->stage, $o->history->last()->source]);
+        $this->assertSame([SalesPipeline::CLOSING, 'rm'], [$o->stage, $o->history->last()->source]);
+        $this->actingAs($this->otherRm)->post(route('pipeline.move', $o), ['stage' => SalesPipeline::NEGOTIATION, 'note' => 'Not my client'])->assertForbidden();
 
         // Job Order Form: Lot 1 carries no value
         $this->actingAs($this->otherRm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertForbidden();
@@ -336,10 +327,10 @@ class SalesExecutionFlowTest extends TestCase
     public function test_qualified_opportunities_show_as_the_pipeline_just_before_execution(): void
     {
         $o = $this->client->opportunities()->sole();
-        $o->update(['lot' => 1, 'stage' => SalesPipeline::PROPOSAL, 'go_no_go' => 'pending']);
+        $o->update(['lot' => 1, 'stage' => SalesPipeline::PROPOSAL]);
         $this->assertFalse($o->fresh()->isQualified());
 
-        $this->actingAs($this->supervisor)->post(route('pipeline.go-no-go', $o), ['decision' => 'go', 'note' => 'Genuine opportunity'])->assertSessionHasNoErrors();
+        $this->move($this->rm, $o, SalesPipeline::NEGOTIATION)->assertSessionHasNoErrors();
         $this->assertTrue($o->fresh()->isQualified());
 
         $flow = $this->get('/lso-execution?key=boss-key')->assertOk()->assertSee('Qualified business opportunities')->assertSee('Kenya Power')->viewData('flow');
@@ -384,5 +375,28 @@ class SalesExecutionFlowTest extends TestCase
         $job->refresh();
         $this->assertSame([$this->manager->id, $this->headOfOps->id], [$job->execution_manager_id, $job->accepted_by]);
         $this->actingAs($this->manager)->get(route('execution.index'))->assertOk()->assertSee($job->number);
+    }
+
+    public function test_cancelling_a_job_order_needs_the_supervisor_and_the_head_of_sales(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 2]);
+        $o->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => SalesPipeline::WON], 'approval', 'Won');
+        $job = JobOrder::create(['number' => 'JO-2026-0200', 'opportunity_id' => $o->id, 'state_corporation_id' => $this->client->id, 'lot' => 2, 'rm_id' => $this->rm->id, 'stage' => 'collection', 'status' => 'in_progress', 'execution_manager_id' => $this->manager->id, 'accepted_at' => now(), 'stage_changed_at' => now()]);
+
+        $this->actingAs($this->manager)->post(route('execution.status', $job), ['status' => 'cancelled', 'reason' => 'Client changed their mind'])->assertSessionHasErrors('status');
+        $this->actingAs($this->otherRm)->post(route('execution.cancel', $job), ['reason' => 'Not my job order at all'])->assertForbidden();
+        $this->actingAs($this->rm)->post(route('execution.cancel', $job), ['reason' => 'The client withdrew the service order'])->assertRedirect();
+        $this->actingAs($this->rm)->post(route('execution.cancel', $job), ['reason' => 'The client withdrew the service order'])->assertSessionHasErrors('reason');
+
+        $request = SalesRequest::sole();
+        $this->assertSame(['job_order_cancel', 'submitted'], [$request->type, $request->status]);
+        $this->assertSame('in_progress', $job->fresh()->status);
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->assertSame('in_progress', $job->fresh()->status);
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+
+        $this->assertSame('cancelled', $job->fresh()->status);
+        $this->assertSame([null, SalesPipeline::CLOSING], [$o->fresh()->outcome, $o->fresh()->stage]);
     }
 }

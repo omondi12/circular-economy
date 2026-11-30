@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\JobOrder;
 use App\Models\JobOrderStageHistory;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\ExecutionService;
 use App\Support\ExecutionPipeline;
 use App\Support\WasteCategories;
@@ -94,7 +95,7 @@ class ExecutionController extends Controller
 
     public function status(Request $request, JobOrder $jobOrder): RedirectResponse
     {
-        $data = $request->validate(['status' => ['required', Rule::in(['on_hold', 'in_progress', 'cancelled', 'returned_to_sales'])], 'reason' => ['required', 'string', 'max:1000']]);
+        $data = $request->validate(['status' => ['required', Rule::in(['on_hold', 'in_progress', 'returned_to_sales'])], 'reason' => ['required', 'string', 'max:1000']]);
         $this->service->setStatus($jobOrder, $data['status'], $request->user(), $data['reason']);
 
         return back()->with('status', ExecutionPipeline::STATUSES[$data['status']].'.');
@@ -105,6 +106,25 @@ class ExecutionController extends Controller
         $run = $this->service->startNextRun($jobOrder, $request->user());
 
         return redirect()->route('execution.show', $run)->with('status', 'Run '.$run->run.' started.');
+    }
+
+    /**
+     * Ask to cancel the job order: its RM, its Execution Manager or the Head of Operations; the supervisor and the Head
+     * of Sales approve (2026-11-30, the boss).
+     */
+    public function requestCancellation(Request $request, JobOrder $jobOrder, ApprovalService $approvals): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $jobOrder->rm_id === $user->id || $this->service->canAssign($user) || $jobOrder->execution_manager_id === $user->id, 403);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:1000']]);
+        $client = $jobOrder->client();
+        abort_unless($client !== null, 404);
+
+        $salesRequest = $approvals->submit('job_order_cancel', $client, $jobOrder->opportunity, [
+            'job_order_id' => $jobOrder->id, 'job_order_number' => $jobOrder->number, 'reason' => $data['reason'], 'rm_comments' => $data['reason'],
+        ], $user);
+
+        return redirect()->route('approvals.show', $salesRequest)->with('status', 'Cancellation sent for approval.');
     }
 
     public function registerOrder(Request $request, JobOrder $jobOrder): RedirectResponse

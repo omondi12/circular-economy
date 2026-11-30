@@ -29,7 +29,6 @@
                 <span class="rounded-full px-3 py-1 font-medium bg-brand-50 text-brand-800">{{ SalesPipeline::STATUSES[$o->status] }}</span>
                 <span class="text-ink-muted">{{ $o->daysInStage() }} day(s) in {{ $o->stageLabel() }}</span>
                 @if ($o->isStale())<span class="rounded-full px-2 py-0.5 bg-red-50 text-red-700 text-xs">Stale: no activity in {{ SalesPipeline::STALE_DAYS }}+ days</span>@endif
-                @if ($o->go_no_go)<span class="rounded-full px-2 py-0.5 bg-gold-100 text-gold-700 text-xs">Go/No-Go: {{ ['pending' => 'pending', 'go' => 'Go', 'no_go' => 'No-Go'][$o->go_no_go] }}</span>@endif
                 @if ($o->review_stage)<span class="rounded-full px-2 py-0.5 bg-gold-100 text-gold-700 text-xs">Check this stage (migrated from "{{ $o->legacy_stage }}")</span>@endif
                 @if ($o->migrated_stage_confidence === 'low')<span class="rounded-full px-2 py-0.5 bg-gold-100 text-gold-700 text-xs">Stage not confirmed yet</span>@endif
             @endif
@@ -67,28 +66,16 @@
                     </div>
                     @if (SalesPipeline::EXIT_CRITERIA[$o->stage] !== [])
                         <fieldset x-show="to === '{{ $next }}'" class="flex flex-col gap-1 text-sm">
-                            <legend class="field-label">To leave {{ $o->stageLabel() }}, confirm:</legend>
+                            <legend class="field-label">Checklist for {{ $o->stageLabel() }} (tick what is done):</legend>
                             @foreach (SalesPipeline::EXIT_CRITERIA[$o->stage] as $criterion)
                                 <label class="inline-flex items-start gap-2"><input type="checkbox" name="criteria[]" value="{{ $criterion }}" class="mt-1"> {{ $criterion }}</label>
                             @endforeach
                         </fieldset>
                     @endif
                     <div><label for="note" class="field-label">Note (why; a reason when moving back)</label><textarea id="note" name="note" rows="2" required minlength="5" class="field-control"></textarea></div>
-                    @if ($canOverride)
-                        <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="override" value="1"> Override the stage order (logged)</label>
-                    @endif
                     <button class="btn btn-primary self-start">Move</button>
                     @if ($o->stage === SalesPipeline::CLOSING)<p class="text-xs text-ink-faint">At Closing, send the Job Order Form or the Account Closing Form below. Won comes only from an approved job order.</p>@endif
                 </form>
-
-                @if ($canOverride && $o->stage === SalesPipeline::PROPOSAL)
-                    <form method="POST" action="{{ route('pipeline.go-no-go', $o) }}" class="mt-5 border-t border-border pt-3 flex flex-col gap-2">
-                        @csrf
-                        <h3 class="text-sm font-medium text-ink">Go / No-Go</h3>
-                        <textarea name="note" rows="2" required minlength="5" class="field-control" placeholder="Reason for the decision" aria-label="Reason for the decision"></textarea>
-                        <div class="flex gap-2"><button name="decision" value="go" class="btn btn-primary">Go</button><button name="decision" value="no_go" class="btn btn-secondary">No-Go (closes as lost)</button></div>
-                    </form>
-                @endif
             </section>
         @endif
 

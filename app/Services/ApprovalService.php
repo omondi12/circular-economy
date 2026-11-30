@@ -35,11 +35,20 @@ class ApprovalService
      */
     public function submit(string $type, StateCorporation|GovernmentEntity $client, ?Opportunity $opportunity, array $data, User $rm): SalesRequest
     {
-        if ($opportunity && SalesRequest::pending()->where('type', $type)->where('opportunity_id', $opportunity->id)->exists()) {
+        if ($opportunity && $type !== 'job_order_cancel' && SalesRequest::pending()->where('type', $type)->where('opportunity_id', $opportunity->id)->exists()) {
             throw ValidationException::withMessages(['type' => 'A '.strtolower(SalesRequest::TYPES[$type]).' request for this opportunity is already waiting for approval.']);
         }
         if ($type === 'delete') {
             $this->assertDeletable($client);
+        }
+        if ($type === 'job_order_cancel') {
+            $jobOrder = JobOrder::find($data['job_order_id'] ?? 0);
+            if (! $jobOrder?->isOpen()) {
+                throw ValidationException::withMessages(['reason' => 'Only a job order still in execution can be cancelled.']);
+            }
+            if (SalesRequest::pending()->where('type', $type)->get()->contains(fn (SalesRequest $r) => (int) ($r->data['job_order_id'] ?? 0) === $jobOrder->id)) {
+                throw ValidationException::withMessages(['reason' => 'A cancellation for this job order is already waiting for approval.']);
+            }
         }
 
         return DB::transaction(function () use ($type, $client, $opportunity, $data, $rm) {
@@ -208,6 +217,7 @@ class ApprovalService
                 'revisit_date' => $data['revisit_date'] ?? null,
             ])->moveTo(['outcome' => SalesPipeline::CLOSING_TYPES[$data['closing_type']]['outcome']], 'approval', 'Account closing approved: '.SalesPipeline::CLOSING_TYPES[$data['closing_type']]['label'], $approver->id),
             'delete' => $this->archive($request, $client, $approver),
+            'job_order_cancel' => $this->cancelJobOrder($request, $approver),
         };
     }
 
@@ -252,6 +262,24 @@ class ApprovalService
         AuditLog::record('job_order.created', $jobOrder, ['number' => $jobOrder->number, 'client' => $client?->name, 'lot' => $jobOrder->lot]);
 
         $opportunity?->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => SalesPipeline::WON], 'approval', 'Job order '.$jobOrder->number.' approved', $approver->id);
+    }
+
+    /**
+     * An approved cancellation: the job order stops, and its opportunity is open again at Closing.
+     */
+    private function cancelJobOrder(SalesRequest $request, User $approver): void
+    {
+        $jobOrder = JobOrder::find($request->data['job_order_id'] ?? 0);
+        if (! $jobOrder?->isOpen()) {
+            return;
+        }
+
+        $reason = (string) ($request->data['reason'] ?? '');
+        $jobOrder->update(['status' => 'cancelled', 'status_reason' => $reason]);
+        $jobOrder->history()->create(['to_stage' => $jobOrder->stage, 'to_status' => 'cancelled', 'user_id' => $approver->id, 'note' => 'Cancellation approved: '.$reason, 'created_at' => now()]);
+        AuditLog::record('job_order.cancelled', $jobOrder, ['number' => $jobOrder->number, 'reason' => $reason]);
+
+        $jobOrder->opportunity?->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => null], 'approval', 'Job order '.$jobOrder->number.' cancelled', $approver->id);
     }
 
     private function archive(SalesRequest $request, StateCorporation|GovernmentEntity|null $client, User $approver): void

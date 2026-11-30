@@ -151,7 +151,6 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::get('/my-day', [PipelineController::class, 'myDay'])->name('pipeline.my-day');
     Route::get('/pipeline/{opportunity}', [PipelineController::class, 'show'])->name('pipeline.show');
     Route::post('/pipeline/{opportunity}/stage', [PipelineController::class, 'move'])->name('pipeline.move');
-    Route::post('/pipeline/{opportunity}/go-no-go', [PipelineController::class, 'goNoGo'])->name('pipeline.go-no-go');
     Route::post('/pipeline/{opportunity}/next-actions', [PipelineController::class, 'storeNextAction'])->name('pipeline.next-actions.store');
     Route::post('/next-actions/{nextAction}/done', [PipelineController::class, 'completeNextAction'])->name('next-actions.done');
     Route::post('/reports/{report}/review', [PipelineController::class, 'reviewReport'])->name('reports.review');
@@ -176,6 +175,7 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::post('/execution/job-orders/{jobOrder}/assign', [ExecutionController::class, 'assign'])->name('execution.assign');
     Route::post('/execution/job-orders/{jobOrder}/advance', [ExecutionController::class, 'advance'])->name('execution.advance');
     Route::post('/execution/job-orders/{jobOrder}/status', [ExecutionController::class, 'status'])->name('execution.status');
+    Route::post('/execution/job-orders/{jobOrder}/cancel', [ExecutionController::class, 'requestCancellation'])->name('execution.cancel');
     Route::post('/execution/job-orders/{jobOrder}/next-run', [ExecutionController::class, 'nextRun'])->name('execution.next-run');
     Route::post('/execution/job-orders/{jobOrder}/order', [ExecutionController::class, 'registerOrder'])->name('execution.register-order');
     Route::post('/execution/job-orders/{jobOrder}/auction-value', [ExecutionController::class, 'auctionValue'])->name('execution.auction-value');

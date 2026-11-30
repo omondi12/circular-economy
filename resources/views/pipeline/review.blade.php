@@ -7,7 +7,7 @@
 
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         <x-stat-tile label="Reports to review" icon="file-text" tone="green" :value="$reports->count()" hint="Last 30 days" />
-        <x-stat-tile label="Go/No-Go" icon="stamp" tone="gold" :value="$goNoGo->count()" />
+        <x-stat-tile label="Approvals" icon="stamp" tone="gold" :value="$pendingRequests->count()" hint="Waiting for you" />
         <x-stat-tile label="Asking for help" icon="alert-circle" tone="rose" :value="$needsHelp->count()" />
         <x-stat-tile label="RMs with no report" icon="user" tone="violet" :value="$quietRms->count()" hint="In the last 7 days" />
     </div>
@@ -35,17 +35,6 @@
                     </li>
                 @empty
                     <li class="py-2 text-ink-muted">Every recent report is reviewed.</li>
-                @endforelse
-            </ul>
-        </section>
-
-        <section class="bg-panel border border-border rounded-xl p-5 shadow-sm">
-            <h2 class="font-medium text-ink">Go/No-Go decisions</h2>
-            <ul class="mt-3 divide-y divide-border text-sm">
-                @forelse ($goNoGo as $o)
-                    <li class="py-2"><a href="{{ route('pipeline.show', $o) }}" class="text-brand-700 hover:underline">{{ $o->client()?->name }}</a> · {{ SalesPipeline::LOTS[$o->lot] }}</li>
-                @empty
-                    <li class="py-2 text-ink-muted">None waiting.</li>
                 @endforelse
             </ul>
         </section>

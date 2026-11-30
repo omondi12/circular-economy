@@ -16,6 +16,7 @@ use App\Support\SalesPipeline;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -181,5 +182,24 @@ class SalesPipelineBackfillTest extends TestCase
 
         $this->rm->update(['is_active' => false]);
         $this->assertTrue($client->opportunities()->sole()->needsReassignment());
+    }
+
+    public function test_orders_reset_to_zero_keeps_reports_and_reopens_won_clients(): void
+    {
+        $client = $this->client('Affordable Housing Board');
+        $this->report($client, '2026-11-15', 'Meeting held');
+        Lso::create(['reference_number' => 'AHB/1', 'user_id' => $this->rm->id, 'customer_name' => 'AHB', 'state_corporation_id' => $client->id, 'original_amount_minor' => 0, 'issue_date' => '2026-11-20', 'document_path' => 'x.pdf', 'document_original_filename' => 'x.pdf']);
+        app(PipelineBackfill::class)->run();
+        $this->assertSame('won', $client->opportunities()->sole()->outcome);
+
+        $this->artisan('wic:reset-orders --dry-run')->assertSuccessful()->expectsOutputToContain('Dry run');
+        $this->assertSame(1, Lso::count());
+
+        Storage::fake('local');
+        $this->artisan('wic:reset-orders --force')->assertSuccessful();
+        $this->assertSame([0, 0, 1], [Lso::count(), JobOrder::count(), ClientReport::count()]);
+        $opportunity = $client->opportunities()->sole();
+        $this->assertSame([null, SalesPipeline::ENGAGEMENT], [$opportunity->outcome, $opportunity->stage]);
+        $this->assertCount(1, Storage::disk('local')->files('backups'));
     }
 }

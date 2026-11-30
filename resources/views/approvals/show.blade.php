@@ -2,7 +2,7 @@
 @use('App\Support\SalesPipeline')
 <x-layout :title="\App\Models\SalesRequest::TYPES[$r->type]">
     @php
-        $labels = ['lot' => 'Lot', 'reference' => 'Reference', 'reference_date' => 'Reference date', 'start_date' => 'Start date', 'items' => 'Items', 'quantity' => 'Quantity', 'unit' => 'Unit', 'frequency' => 'Frequency', 'planned_collections' => 'Planned collections', 'location' => 'Location', 'site_contact' => 'Site contact', 'value' => 'Value (KES)', 'pricing_basis' => 'Pricing basis', 'payment_terms' => 'Payment terms', 'hazardous' => 'Hazardous', 'special_requirements' => 'Special requirements', 'reason_label' => 'Closing type', 'reason' => 'Reason', 'competitor' => 'Competitor', 'revisit_date' => 'Revisit date', 'rm_comments' => 'RM comments'];
+        $labels = ['job_order_number' => 'Job order', 'lot' => 'Lot', 'reference' => 'Reference', 'reference_date' => 'Reference date', 'start_date' => 'Start date', 'items' => 'Items', 'quantity' => 'Quantity', 'unit' => 'Unit', 'frequency' => 'Frequency', 'planned_collections' => 'Planned collections', 'location' => 'Location', 'site_contact' => 'Site contact', 'value' => 'Value (KES)', 'pricing_basis' => 'Pricing basis', 'payment_terms' => 'Payment terms', 'hazardous' => 'Hazardous', 'special_requirements' => 'Special requirements', 'reason_label' => 'Closing type', 'reason' => 'Reason', 'competitor' => 'Competitor', 'revisit_date' => 'Revisit date', 'rm_comments' => 'RM comments'];
     @endphp
     <x-page-header :title="SalesRequest::TYPES[$r->type].' · '.$client?->name" :subtitle="SalesRequest::STATUSES[$r->status].' · version '.$r->version.' · from '.$r->submitter?->name" :back="route('approvals.index')" back-label="Back to approvals" />
 
@@ -23,7 +23,7 @@
                 @endif
             </dl>
             @if ($r->opportunity)<p class="mt-4 text-sm"><a href="{{ route('pipeline.show', $r->opportunity) }}" class="text-brand-700 hover:underline">Open the opportunity</a></p>@endif
-            @if ($r->jobOrder)<p class="mt-1 text-sm">Job order <a href="{{ route('execution.show', $r->jobOrder) }}" class="text-brand-700 hover:underline">{{ $r->jobOrder->number }}</a> is in execution.</p>@endif
+            @if ($r->type === 'job_order' && $r->jobOrder)<p class="mt-1 text-sm">Job order <a href="{{ route('execution.show', $r->jobOrder) }}" class="text-brand-700 hover:underline">{{ $r->jobOrder->number }}</a> is in execution.</p>@endif
 
             @if ($isSubmitter && $r->status === 'returned' && $r->opportunity)
                 <form method="POST" action="{{ route('approvals.resubmit', $r) }}" enctype="multipart/form-data" class="mt-6 border-t border-border pt-4">

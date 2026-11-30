@@ -151,7 +151,8 @@ class ExecutionService
     public function setStatus(JobOrder $jobOrder, string $status, User $actor, string $reason): void
     {
         $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
-        $allowed = ['on_hold', 'in_progress', 'cancelled', 'returned_to_sales'];
+        // Cancelling goes through approval (requestCancellation), not here
+        $allowed = ['on_hold', 'in_progress', 'returned_to_sales'];
         if (! in_array($status, $allowed, true) || ! $jobOrder->isOpen() || $status === $jobOrder->status) {
             throw ValidationException::withMessages(['status' => 'That change is not possible now.']);
         }
