@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Support\ClientReportOptions;
+use App\Support\SalesPipeline;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ClientReport extends Model
 {
@@ -27,6 +29,13 @@ class ClientReport extends Model
         'comments',
         'document_path',
         'document_original_filename',
+        'activity_outcome',
+        'waiting_on',
+        'needs_help',
+        'blocker',
+        'intel',
+        'reviewed_at',
+        'reviewed_by',
     ];
 
     protected function casts(): array
@@ -35,7 +44,20 @@ class ClientReport extends Model
             'report_date' => 'date',
             'follow_up_date' => 'date',
             'lot' => 'integer',
+            'intel' => 'array',
+            'needs_help' => 'boolean',
+            'reviewed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Logged on the structured form (2026-11-30): its stage is the opportunity's sales stage and current_stage its
+     * status, not one of the old report stages (whose "negotiation" and "contracting" keys share names with sales
+     * stages).
+     */
+    public function isStructured(): bool
+    {
+        return $this->activity_outcome !== null;
     }
 
     /**
@@ -43,7 +65,7 @@ class ClientReport extends Model
      */
     public function stageLine(): string
     {
-        $main = ClientReportOptions::stageLabel($this->stage ?? 'negotiation');
+        $main = $this->isStructured() ? SalesPipeline::STAGES[$this->stage] ?? $this->stage : ClientReportOptions::stageLabel($this->stage ?? 'negotiation');
 
         return $main.' › '.$this->current_stage;
     }
@@ -53,9 +75,29 @@ class ClientReport extends Model
      */
     public function stageHeading(): string
     {
+        // Reports from 30 Nov carry the opportunity's sales stage
+        if ($this->isStructured()) {
+            return ($this->lot ? 'Lot '.$this->lot.' · ' : '').'Sales stage '.(SalesPipeline::stageIndex($this->stage) + 1).' · '.SalesPipeline::STAGES[$this->stage];
+        }
+
         $number = ClientReportOptions::stageNumber($this->lot, $this->stage ?? 'negotiation');
 
         return ($this->lot ? 'Lot '.$this->lot.' · ' : '').($number ? 'Stage '.$number.' · ' : '').ClientReportOptions::stageLabel($this->stage ?? 'negotiation');
+    }
+
+    public function reviewComments(): HasMany
+    {
+        return $this->hasMany(ReportComment::class)->orderBy('created_at');
+    }
+
+    public function contact(): BelongsTo
+    {
+        return $this->belongsTo(Contact::class);
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
     }
 
     public function opportunity(): BelongsTo
@@ -65,7 +107,7 @@ class ClientReport extends Model
 
     public function client(): BelongsTo
     {
-        return $this->belongsTo(StateCorporation::class, 'state_corporation_id');
+        return $this->belongsTo(StateCorporation::class, 'state_corporation_id')->withTrashed();
     }
 
     public function rm(): BelongsTo

@@ -6,6 +6,7 @@ use App\Models\ClientReport;
 use App\Models\StateCorporation;
 use App\Models\User;
 use App\Support\ClientReportOptions;
+use App\Support\SalesPipeline;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -36,6 +37,11 @@ class ReportAnalysis
     ];
 
     /** Stages where there is nothing left to chase: listed last, not prioritised */
+    /**
+     * Weight of each sales stage for a structured report's client (2026-11-30).
+     */
+    public const SALES_WEIGHT = ['prospecting' => 30, 'engagement' => 50, 'proposal' => 70, 'negotiation' => 85, 'contracting' => 100, 'closing' => 100];
+
     public const CLOSED_STAGES = ['Not interested', 'Proceed or not', 'Negotiation completed'];
 
     /** Stages at or past real interest: the clients closest to an order */
@@ -128,12 +134,17 @@ class ReportAnalysis
             $phase = $latest->stage ?? 'negotiation';
             $past = $phase !== 'negotiation';
             $stage = $past ? $latest->stageLine() : (string) $latest->current_stage;
+            // A structured report (2026-11-30) carries the opportunity's sales stage: hot from Proposal on
+            if ($latest->isStructured()) {
+                $past = SalesPipeline::stageIndex($phase) >= SalesPipeline::stageIndex(SalesPipeline::PROPOSAL);
+                $stage = $latest->stageLine();
+            }
             $last = $latest->report_date;
             $days = $last ? (int) $last->copy()->startOfDay()->diffInDays($today) : 0;
             $followUp = $latest->follow_up_date;
             $overdue = $followUp && $followUp->lt($today) ? (int) $followUp->diffInDays($today) : 0;
             $closed = ! $past && in_array($stage, self::CLOSED_STAGES, true);
-            $weight = $past ? 100 : (self::STAGE_WEIGHT[$stage] ?? 30);
+            $weight = $latest->isStructured() ? (self::SALES_WEIGHT[$phase] ?? 30) : ($past ? 100 : (self::STAGE_WEIGHT[$stage] ?? 30));
             $cold = ! $closed && $weight >= 40 && $days > self::COLD_AFTER_DAYS;
 
             $score = $closed ? 0 : $weight + ($overdue > 0 ? 15 : 0) + min($group->count(), 10) * 2 + ($cold ? 10 : 0);

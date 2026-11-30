@@ -6,9 +6,13 @@ use App\Services\PipelineBackfill;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class GovernmentEntity extends Model
 {
+    /** Archived (2026-11-30): an approved delete request soft-deletes the client; only an admin hard-deletes. */
+    use SoftDeletes;
+
     /**
      * Every client has a pipeline stage (2026-11-30): a new client starts with an opportunity at Prospecting, lot to
      * be confirmed.
@@ -33,7 +37,7 @@ class GovernmentEntity extends Model
 
     public function parent(): BelongsTo
     {
-        return $this->belongsTo(self::class, 'parent_id');
+        return $this->belongsTo(self::class, 'parent_id')->withTrashed();
     }
 
     public function children(): HasMany

@@ -35,6 +35,12 @@ return [
         ],
     ],
 
+    // Collections are recorded by Execution Managers on job orders (2026-11-30). True keeps the RMs' own
+    // "Record a Collection" form working during the switch-over.
+    'collections' => [
+        'rm_records' => (bool) env('RM_RECORDS_COLLECTIONS', false),
+    ],
+
     'public_dashboard' => [
         'key' => env('PUBLIC_DASHBOARD_KEY'),
     ],

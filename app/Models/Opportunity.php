@@ -54,12 +54,12 @@ class Opportunity extends Model
 
     public function stateCorporation(): BelongsTo
     {
-        return $this->belongsTo(StateCorporation::class);
+        return $this->belongsTo(StateCorporation::class)->withTrashed();
     }
 
     public function governmentEntity(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class);
+        return $this->belongsTo(GovernmentEntity::class)->withTrashed();
     }
 
     public function history(): HasMany
@@ -108,6 +108,50 @@ class Opportunity extends Model
         $rm = $this->ownerRm();
 
         return $rm === null || ! $rm->is_active || ($rm->isRm() && $rm->supervisor_id === null);
+    }
+
+    /**
+     * The owner's id without loading the user (eager-load stateCorporation.ministry.parent and governmentEntity).
+     */
+    public function ownerRmId(): ?int
+    {
+        if ($this->stateCorporation) {
+            return $this->stateCorporation->assigned_rm_id ?? $this->stateCorporation->stateDepartmentEntity()?->assigned_rm_id;
+        }
+
+        return $this->governmentEntity?->assigned_rm_id;
+    }
+
+    /**
+     * Opportunities whose client is covered by one of these RMs (directly, or through its state department).
+     *
+     * @param  list<int>  $rmIds
+     */
+    public function scopeOwnedBy(Builder $query, array $rmIds): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->whereHas('stateCorporation', fn ($c) => $c->assignedToRm($rmIds))
+            ->orWhereHas('governmentEntity', fn ($e) => $e->whereIn('assigned_rm_id', $rmIds)));
+    }
+
+    /**
+     * The relations ownerRmId() and the client name read, for lists.
+     *
+     * @return list<string>
+     */
+    public static function listRelations(): array
+    {
+        return ['stateCorporation.ministry.parent', 'governmentEntity'];
+    }
+
+    public function daysInStage(): int
+    {
+        return (int) ($this->stage_changed_at ?? $this->created_at)->copy()->startOfDay()->diffInDays(today());
+    }
+
+    public function isStale(): bool
+    {
+        return $this->isOpen() && ($this->last_activity_at === null || $this->last_activity_at->lt(now()->subDays(SalesPipeline::STALE_DAYS)));
     }
 
     public function isOpen(): bool

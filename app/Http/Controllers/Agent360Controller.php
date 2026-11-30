@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Requisition;
 use App\Models\User;
+use App\Services\Agent360FeedV2;
 use App\Services\Agent360Payables;
 use App\Services\Agent360Records;
 use App\Services\Agent360Service;
@@ -11,6 +12,7 @@ use App\Services\RequisitionPaymentService;
 use App\Support\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -40,6 +42,21 @@ class Agent360Controller extends Controller
         abort_unless(in_array($type, Agent360Records::TYPES, true), 422, 'type must be one of: '.implode(', ', Agent360Records::TYPES));
 
         return response()->json(['type' => $type, 'data' => $records->records($type), 'generated_at' => now()->toIso8601String()]);
+    }
+
+    /**
+     * Feed v2 (2026-11-30): opportunities, stage history, approvals and job orders, with "since" for changes only.
+     */
+    public function recordsV2(Request $request, Agent360FeedV2 $feed): JsonResponse
+    {
+        $type = (string) $request->query('type');
+        abort_unless(in_array($type, Agent360FeedV2::TYPES, true), 422, 'type must be one of: '.implode(', ', Agent360FeedV2::TYPES));
+        $since = $request->query('since') ? rescue(fn () => Carbon::parse(str_replace(' ', '+', (string) $request->query('since'))), null, false) : null;
+
+        return response()->json([
+            'version' => 2, 'type' => $type, 'since' => $since?->toIso8601String(), 'limit' => Agent360FeedV2::LIMIT,
+            'data' => $feed->records($type, $since), 'dictionary' => Agent360FeedV2::dictionary(), 'generated_at' => now()->toIso8601String(),
+        ]);
     }
 
     /**

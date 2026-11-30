@@ -126,3 +126,43 @@ in a team (422 otherwise); the supervisor must be an active supervisor (422). Re
 
 Agent 360 made the RM a supervisor: their role becomes supervisor and they leave any team; the clients assigned to them
 stay. Returns the agent.
+
+## Feed v2: GET /api/agent360/v2/records?type=…&since=…
+
+Added 2026-11-30 for the sales pipeline. Same bearer key and throttle as v1, which is unchanged. `type` is one of
+`opportunities`, `stage_history`, `approvals`, `job_orders`; `since` (ISO 8601, optional) returns only rows changed
+after that moment. Up to 1000 rows per call, oldest change first: call again with `since` set to the last row's
+`updated_at` until fewer come back. Reading is safe to repeat (no side effects, stable ids). Every response carries
+`version: 2`, `generated_at` and `dictionary` (the allowed values of `stage`, `status`, `outcome`, `request_status`
+and `job_order_status`).
+
+Field dictionary:
+
+| Type | Field | Meaning |
+|---|---|---|
+| opportunities | id | Opportunity id: one per client and lot |
+| | client_id | `sc-…` state corporation or `ge-…` government entity, as in v1 `clients` |
+| | lot | 0 to be confirmed, 1 sale of disposal items, 2 disposal services |
+| | stage / stage_label | prospecting, engagement, proposal, negotiation, contracting, closing |
+| | status | active, waiting_client, waiting_wic, waiting_third_party, on_hold |
+| | outcome | null while open; won, lost, not_interested, dormant, duplicate, archived |
+| | go_no_go | null, pending, go, no_go (the checkpoint at proposal) |
+| | agent_id | The client's RM now (WIC user id), or null |
+| | estimated_value_minor | The RM's estimate, in cents |
+| | stage_changed_at, last_activity_at, won_at, updated_at | ISO 8601 |
+| stage_history | id, opportunity_id | One change, never edited |
+| | from_stage, to_stage, from_status, to_status, outcome | The change |
+| | source | rm, approval, admin (override), system, migration |
+| | user_id, note, created_at | Who, why, when (`updated_at` = `created_at`) |
+| approvals | id, type | job_order, closing, delete |
+| | status | draft, submitted, supervisor_approved, returned, rejected, approved, withdrawn |
+| | version, opportunity_id, agent_id | Resubmissions bump the version; agent_id is the RM who submitted |
+| | submitted_at, decided_at, updated_at | ISO 8601 |
+| job_orders | id, number | JO-YYYY-NNNN |
+| | opportunity_id, client_id, lot, agent_id | From the approved job order form |
+| | execution_manager_id | Assigned Execution Manager, or null |
+| | stage / stage_label | Lot 1: received, assessment, lso_registered, auction, finance_handoff. Lot 2: received, service_provider, evaluation, lso_registered, collection, collection_report, finance_handoff |
+| | status | in_progress, on_hold, cancelled, returned_to_sales, completed |
+| | value_minor | Cents; a Lot 1 job order is 0 until the auction |
+| | progress | `{done, total, pct}` stages |
+| | completed_at, updated_at | ISO 8601 |

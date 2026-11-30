@@ -66,22 +66,22 @@ class Lso extends Model
 
     public function ministry(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class, 'ministry_id');
+        return $this->belongsTo(GovernmentEntity::class, 'ministry_id')->withTrashed();
     }
 
     public function stateDepartmentEntity(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class, 'state_department_id');
+        return $this->belongsTo(GovernmentEntity::class, 'state_department_id')->withTrashed();
     }
 
     public function institution(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class, 'institution_id');
+        return $this->belongsTo(GovernmentEntity::class, 'institution_id')->withTrashed();
     }
 
     public function stateCorporation(): BelongsTo
     {
-        return $this->belongsTo(StateCorporation::class);
+        return $this->belongsTo(StateCorporation::class)->withTrashed();
     }
 
     public function payments(): HasMany
@@ -165,5 +165,10 @@ class Lso extends Model
         }
 
         return (int) $lots->sum('expected_revenue_minor');
+    }
+
+    public function opportunity(): BelongsTo
+    {
+        return $this->belongsTo(Opportunity::class);
     }
 }

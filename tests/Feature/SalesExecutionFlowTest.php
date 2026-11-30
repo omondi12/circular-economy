@@ -1,0 +1,294 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ClientReport;
+use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
+use App\Models\Lso;
+use App\Models\LsoLot;
+use App\Models\Opportunity;
+use App\Models\SalesRequest;
+use App\Models\StateCorporation;
+use App\Models\User;
+use App\Support\SalesPipeline;
+use Database\Seeders\SalesExecutionDemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/**
+ * Prompt v2 phases C to F (2026-11-30), end to end: the RM's report and stage moves, Go/No-Go, the job order going
+ * through the supervisor and the Head of Sales, execution by the Execution Manager, and the dashboards and feed.
+ */
+class SalesExecutionFlowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private User $headOfSales;
+
+    private User $headOfOps;
+
+    private User $supervisor;
+
+    private User $rm;
+
+    private User $otherRm;
+
+    private User $manager;
+
+    private StateCorporation $client;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        config(['services.public_dashboard.key' => 'boss-key', 'services.agent360.key' => 'a360-key']);
+        $phone = 254700001000;
+        $make = function (string $role, string $name, array $extra = []) use (&$phone) {
+            return User::factory()->create(['role' => $role, 'name' => $name, 'phone_number' => (string) $phone++, ...$extra]);
+        };
+
+        $this->admin = $make(User::ROLE_ADMIN, 'Admin');
+        $this->headOfSales = $make(User::ROLE_HEAD_OF_SALES, 'Hannah Head of Sales');
+        $this->headOfOps = $make(User::ROLE_HEAD_OF_OPERATIONS, 'Oscar Head of Ops');
+        $this->supervisor = $make(User::ROLE_SUPERVISOR, 'Allan Sifuna');
+        $this->rm = $make(User::ROLE_RM, 'Grace Wambui', ['supervisor_id' => $this->supervisor->id]);
+        $this->otherRm = $make(User::ROLE_RM, 'Zamar Muthoni', ['supervisor_id' => $this->supervisor->id]);
+        $this->manager = $make(User::ROLE_EXECUTION_MANAGER, 'Esther Execution');
+        $this->client = StateCorporation::create(['name' => 'Kenya Power', 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $this->rm->id]);
+    }
+
+    private function report(array $fields = [])
+    {
+        return $this->actingAs($this->rm)->post(route('rm.clients.reports.store', $this->client), [
+            'report_date' => today()->toDateString(), 'engagement_type' => 'Physical visit', 'activity_outcome' => 'meeting_held', 'lot' => 1,
+            'outcome' => 'Met the procurement team about their old vehicles.', 'next_action_type' => 'call', 'next_action_due' => today()->addDays(2)->toDateString(), ...$fields,
+        ]);
+    }
+
+    private function move(User $user, Opportunity $o, string $to, array $criteria = [], bool $override = false)
+    {
+        return $this->actingAs($user)->post(route('pipeline.move', $o), ['stage' => $to, 'note' => 'Moving on after the meeting', 'criteria' => $criteria, 'override' => $override ? '1' : null]);
+    }
+
+    public function test_the_full_flow_from_report_to_finance_handoff(): void
+    {
+        $this->report()->assertSessionHasNoErrors();
+        $o = $this->client->opportunities()->sole();
+        $this->assertSame([1, SalesPipeline::PROSPECTING], [$o->lot, $o->stage]);
+
+        // Forward one stage needs every exit criterion; skipping needs an override the RM doesn't have
+        $this->move($this->rm, $o, SalesPipeline::ENGAGEMENT)->assertSessionHasErrors('stage');
+        $this->move($this->rm, $o, SalesPipeline::NEGOTIATION, override: true)->assertSessionHasErrors('stage');
+        $this->move($this->rm, $o, SalesPipeline::ENGAGEMENT, SalesPipeline::EXIT_CRITERIA[SalesPipeline::PROSPECTING])->assertSessionHasNoErrors();
+        $this->move($this->rm, $o->fresh(), SalesPipeline::PROPOSAL, SalesPipeline::EXIT_CRITERIA[SalesPipeline::ENGAGEMENT])->assertSessionHasNoErrors();
+        $o->refresh();
+        $this->assertSame('pending', $o->go_no_go);
+
+        // Proposal needs the supervisor's Go
+        $this->move($this->rm, $o, SalesPipeline::NEGOTIATION, SalesPipeline::EXIT_CRITERIA[SalesPipeline::PROPOSAL])->assertSessionHasErrors('stage');
+        $this->actingAs($this->rm)->post(route('pipeline.go-no-go', $o), ['decision' => 'go', 'note' => 'Looks good'])->assertSessionHasErrors('decision');
+        $this->actingAs($this->supervisor)->post(route('pipeline.go-no-go', $o), ['decision' => 'go', 'note' => 'Strong case, go'])->assertSessionHasNoErrors();
+        $this->move($this->rm, $o->fresh(), SalesPipeline::NEGOTIATION, SalesPipeline::EXIT_CRITERIA[SalesPipeline::PROPOSAL])->assertSessionHasNoErrors();
+
+        // The supervisor may skip with an override; it is logged as one
+        $this->move($this->supervisor, $o->fresh(), SalesPipeline::CLOSING, override: true)->assertSessionHasNoErrors();
+        $o->refresh();
+        $this->assertSame([SalesPipeline::CLOSING, 'admin'], [$o->stage, $o->history->last()->source]);
+
+        // Job Order Form: Lot 1 carries no value
+        $this->actingAs($this->otherRm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertForbidden();
+        $this->actingAs($this->rm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertOk()->assertSee('Asset or waste types');
+        $this->actingAs($this->rm)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => '12 old vehicles and scrap metal', 'location' => 'Stima Plaza',
+            'site_contact' => 'Jane 0712345678', 'value' => 999, 'reference' => 'KPLC/LSO/001', 'reference_date' => today()->toDateString(),
+            'rm_comments' => 'Award letter received this week', 'attachment' => UploadedFile::fake()->create('award.pdf', 10),
+        ])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->assertSame(['submitted', 0], [$request->status, $request->data['value']]);
+
+        // Supervisor, then Head of Sales; the RM can't approve, the Head of Sales can't jump the supervisor
+        $this->actingAs($this->rm)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+
+        $jobOrder = JobOrder::sole();
+        $this->assertSame(['received', 'in_progress', 1, 0, $this->rm->id], [$jobOrder->stage, $jobOrder->status, $jobOrder->lot, $jobOrder->value_minor, $jobOrder->rm_id]);
+        $this->assertSame(SalesPipeline::WON, $o->fresh()->outcome);
+        $this->assertSame(['submit', 'approve', 'approve'], $request->fresh()->steps->pluck('action')->all());
+
+        // Execution: the Head of Operations assigns; only the assigned Execution Manager updates
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertForbidden();
+        $this->actingAs($this->headOfOps)->post(route('execution.assign', $jobOrder), ['execution_manager_id' => $this->manager->id])->assertSessionHasNoErrors();
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasNoErrors();
+        $this->assertSame('assessment', $jobOrder->fresh()->stage);
+
+        // Assessment needs its report; LSO registered needs the LSO; the auction needs its value
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder), ['note' => 'Done'])->assertSessionHasErrors('stage');
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder), ['document' => UploadedFile::fake()->create('assessment.pdf', 10)])->assertSessionHasNoErrors();
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasErrors('stage');
+        $this->actingAs($this->manager)->post(route('execution.register-order', $jobOrder), ['reference' => 'KPLC/LSO/001', 'order_date' => today()->toDateString(), 'document' => UploadedFile::fake()->create('lso.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors();
+        $lso = Lso::sole();
+        $this->assertSame([0, $this->rm->id, $this->client->id], [$lso->original_amount_minor, $lso->user_id, $lso->state_corporation_id]);
+
+        // The collection is recorded by the Execution Manager and credited to the RM
+        $this->actingAs($this->manager)->post(route('execution.collections.store', $jobOrder), [
+            'category' => 'motor_vehicles', 'subcategory' => 'cars', 'unit' => 'units', 'quantity' => 12, 'collection_date' => today()->toDateString(),
+            'contact_person_name' => 'Jane', 'contact_person_number' => '0712345678',
+        ])->assertSessionHasNoErrors();
+        $collection = $jobOrder->collections()->sole();
+        $this->assertSame([$this->rm->id, $this->manager->id, $lso->id], [$collection->user_id, $collection->recorded_by, $collection->lso_id]);
+
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasNoErrors();
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasErrors('stage');
+        $this->actingAs($this->manager)->post(route('execution.auction-value', $jobOrder), ['value' => 2_400_000])->assertSessionHasNoErrors();
+        $this->assertSame(240_000_000, $lso->fresh()->original_amount_minor);
+        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasNoErrors();
+
+        $jobOrder->refresh();
+        $this->assertSame(['finance_handoff', 'completed', 100], [$jobOrder->stage, $jobOrder->status, $jobOrder->progress()['pct']]);
+
+        // Read only for sales; on the dashboards and the feed
+        $this->actingAs($this->rm)->get(route('execution.show', $jobOrder))->assertOk()->assertDontSee('Record a collection');
+        $this->actingAs($this->rm)->get(route('pipeline.show', $o))->assertOk()->assertSee($jobOrder->number);
+        $this->get('/lso-execution?key=boss-key')->assertOk()->assertSee($jobOrder->number)->assertSee('Esther Execution');
+        $this->get('/sales-dashboard?key=boss-key')->assertOk()->assertSee('Grace Wambui');
+        $this->withToken('a360-key')->getJson('/api/agent360/v2/records?type=job_orders')->assertOk()
+            ->assertJsonPath('version', 2)->assertJsonPath('data.0.number', $jobOrder->number)->assertJsonPath('data.0.status', 'completed');
+        $this->withToken('a360-key')->getJson('/api/agent360/v2/records?type=opportunities&since='.urlencode(now()->addMinute()->toIso8601String()))->assertOk()->assertJsonCount(0, 'data');
+        $this->withToken('a360-key')->getJson('/api/agent360/v2/records?type=nope')->assertStatus(422);
+    }
+
+    public function test_returned_requests_come_back_as_a_new_version_and_closings_set_the_outcome(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $send = fn () => $this->actingAs($this->rm)->post(route('approvals.store'), ['type' => 'closing', 'opportunity_id' => $o->id, 'closing_type' => 'dormant', 'reason' => 'Budget frozen until July', 'revisit_date' => today()->addMonths(6)->toDateString(), 'rm_comments' => 'They asked us to come back']);
+
+        $send()->assertSessionHasNoErrors();
+        $send()->assertSessionHasErrors('type'); // one waiting at a time
+        $request = SalesRequest::sole();
+
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'return'])->assertSessionHasErrors('comment');
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'return', 'comment' => 'Add the competitor'])->assertSessionHasNoErrors();
+        $this->actingAs($this->rm)->get(route('pipeline.my-day'))->assertOk()->assertSee('returned');
+
+        $this->actingAs($this->rm)->put(route('approvals.resubmit', $request), ['closing_type' => 'dormant', 'reason' => 'Budget frozen until July', 'competitor' => 'None yet', 'revisit_date' => today()->addMonths(6)->toDateString(), 'rm_comments' => 'Added the competitor'])->assertSessionHasNoErrors();
+        $this->assertSame([2, 'submitted'], [$request->fresh()->version, $request->fresh()->status]);
+
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $o->refresh();
+        $this->assertSame(['dormant', 'approval'], [$o->outcome, $o->history->last()->source]);
+        $this->assertNotNull($o->revisit_date);
+    }
+
+    public function test_a_delete_request_is_blocked_by_open_work_and_archives_the_client_when_approved(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $job = JobOrder::create(['number' => 'JO-2026-0009', 'state_corporation_id' => $this->client->id, 'lot' => 2, 'stage' => 'received', 'status' => 'in_progress', 'stage_changed_at' => now()]);
+        $ask = fn () => $this->actingAs($this->rm)->post(route('approvals.store'), ['type' => 'delete', 'opportunity_id' => $o->id, 'reason' => 'This is a duplicate of KPLC Ltd']);
+
+        $ask()->assertSessionHasErrors('type');
+        $job->update(['status' => 'cancelled']);
+        $ask()->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+
+        $this->assertSoftDeleted($this->client);
+        $this->assertSame('archived', $o->fresh()->outcome);
+        $this->assertSame('Kenya Power', $request->fresh()->client()->name);
+    }
+
+    public function test_who_sees_what(): void
+    {
+        $theirs = StateCorporation::create(['name' => 'KenGen', 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $this->otherRm->id]);
+        $mine = $this->client->opportunities()->sole();
+        $other = $theirs->opportunities()->sole();
+
+        $this->actingAs($this->rm)->get(route('pipeline.show', $other))->assertForbidden();
+        $this->actingAs($this->rm)->get(route('pipeline.index', ['view' => 'list']))->assertOk()->assertSee('Kenya Power')->assertDontSee('KenGen');
+        $this->actingAs($this->supervisor)->get(route('pipeline.index'))->assertOk()->assertSee('Kenya Power')->assertSee('KenGen');
+        $this->actingAs($this->headOfSales)->get(route('pipeline.review'))->assertOk()->assertSee('Needs reassignment');
+        $this->actingAs($this->rm)->get(route('pipeline.review'))->assertForbidden();
+        $this->actingAs($this->rm)->get(route('pipeline.show', $mine))->assertOk()->assertSee('Change stage');
+        $this->actingAs($this->manager)->get(route('pipeline.show', $mine))->assertOk()->assertDontSee('Change stage');
+        foreach ([$this->rm, $this->supervisor, $this->headOfSales, $this->manager, $this->headOfOps, $this->admin] as $user) {
+            $this->actingAs($user)->get(route('approvals.index'))->assertOk();
+            $this->actingAs($user)->get(route('execution.index'))->assertOk();
+            $this->actingAs($user)->get(route('pipeline.my-day'))->assertOk();
+        }
+        $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()->assertSee('Pending approvals')->assertSee('Job orders in execution');
+
+        // RMs no longer record collections themselves
+        config(['services.collections.rm_records' => false]);
+        $this->actingAs($this->rm)->get(route('rm.collections.create'))->assertForbidden();
+        $this->actingAs($this->rm)->get(route('rm.dashboard'))->assertOk()->assertDontSee('Record a Collection');
+    }
+
+    public function test_a_lot_2_job_order_needs_a_value_and_its_collections_count_before_payment(): void
+    {
+        $hospital = GovernmentEntity::create(['name' => 'Mwai Kibaki Referral Hospital', 'level' => GovernmentEntity::LEVEL_INSTITUTION, 'type' => 'institution', 'assigned_rm_id' => $this->rm->id]);
+        $o = $hospital->opportunities()->sole();
+        $o->update(['stage' => SalesPipeline::CLOSING, 'lot' => 2]);
+        $fields = ['type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'Infectious medical waste', 'location' => 'Othaya', 'site_contact' => 'Gideon 0724629641', 'reference' => '0044', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Monthly collections agreed', 'planned_collections' => 6];
+
+        $this->actingAs($this->rm)->post(route('approvals.store'), $fields)->assertSessionHasErrors('value');
+        $this->actingAs($this->rm)->post(route('approvals.store'), [...$fields, 'value' => 3_864_000])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $job = JobOrder::sole();
+        $job->update(['execution_manager_id' => $this->manager->id]);
+
+        foreach (range(1, 5) as $i) {
+            $this->actingAs($this->manager)->post(route('execution.collections.store', $job), [
+                'category' => 'medical_waste', 'subcategory' => 'infectious', 'unit' => 'kg', 'quantity' => 40, 'collection_date' => today()->toDateString(),
+                'contact_person_name' => 'Gideon', 'contact_person_number' => '0724629641',
+            ])->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame(5, $job->collections()->count());
+        $this->assertSame(5, LsoLot::where('status', LsoLot::STATUS_PENDING)->count());
+        $this->assertSame($hospital->id, $job->collections()->first()->institution_id);
+        $this->get('/lso-execution?key=boss-key')->assertOk()->assertSee('5 of 6');
+    }
+
+    public function test_reports_are_reviewed_with_comments_the_rm_acknowledges(): void
+    {
+        $this->report(['needs_help' => '1', 'blocker' => 'Procurement officer on leave'])->assertSessionHasNoErrors();
+        $report = ClientReport::sole();
+
+        $this->actingAs($this->supervisor)->get(route('pipeline.review'))->assertOk()->assertSee('Procurement officer on leave')->assertSee('Needs help');
+        $this->actingAs($this->supervisor)->post(route('reports.review', $report), ['comment' => 'Call the deputy instead'])->assertSessionHasNoErrors();
+        $this->assertNotNull($report->fresh()->reviewed_at);
+
+        $this->actingAs($this->rm)->get(route('pipeline.my-day'))->assertOk()->assertSee('Call the deputy instead');
+        $this->actingAs($this->rm)->post(route('report-comments.acknowledge', $report->reviewComments()->sole()))->assertSessionHasNoErrors();
+        $this->assertNotNull($report->reviewComments()->sole()->acknowledged_at);
+    }
+
+    public function test_the_demo_seeder_fills_every_stage_of_both_lots(): void
+    {
+        $this->seed(SalesExecutionDemoSeeder::class);
+        $this->seed(SalesExecutionDemoSeeder::class); // safe to run again
+
+        $this->assertSame([1, 1, 2, 5, 3], [
+            User::where('role', User::ROLE_HEAD_OF_SALES)->where('email', 'like', '%@demo.amac-circular.local')->count(),
+            User::where('role', User::ROLE_HEAD_OF_OPERATIONS)->where('email', 'like', '%@demo.amac-circular.local')->count(),
+            User::where('role', User::ROLE_SUPERVISOR)->where('email', 'like', '%@demo.amac-circular.local')->count(),
+            User::where('role', User::ROLE_RM)->where('email', 'like', '%@demo.amac-circular.local')->count(),
+            User::where('role', User::ROLE_EXECUTION_MANAGER)->where('email', 'like', '%@demo.amac-circular.local')->count(),
+        ]);
+        foreach ([1, 2] as $lot) {
+            $this->assertSame(array_keys(SalesPipeline::STAGES), Opportunity::open()->where('lot', $lot)->whereHas('stateCorporation', fn ($q) => $q->where('name', 'like', 'Demo %'))->pluck('stage')->unique()->sort(fn ($a, $b) => SalesPipeline::stageIndex($a) <=> SalesPipeline::stageIndex($b))->values()->all());
+        }
+        $this->assertSame(1, SalesRequest::count());
+        $this->assertSame(2, JobOrder::where('number', 'like', 'JO-DEMO-%')->count());
+    }
+}

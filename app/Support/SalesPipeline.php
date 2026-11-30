@@ -131,6 +131,91 @@ class SalesPipeline
     public const LEGACY_EXECUTION_STAGES = ['assessment', 'service_provider', 'evaluation', 'lso', 'auction', 'collection', 'collection_report', 'finance'];
 
     /**
+     * Days with no activity before an open opportunity counts as stale.
+     */
+    public const STALE_DAYS = 14;
+
+    /**
+     * What must be true before an opportunity leaves each stage (Prompt v2 section 5): ticked on the stage change.
+     *
+     * @var array<string, list<string>>
+     */
+    public const EXIT_CRITERIA = [
+        self::PROSPECTING => ['Decision-maker or procurement contact captured', 'First successful contact logged'],
+        self::ENGAGEMENT => ['Meeting held or substantive discussion logged', 'Client interest recorded', 'Disposal need identified (asset or waste types, rough quantity)'],
+        self::PROPOSAL => ['Circular, introduction letter and compliance documents recorded', 'BOS or disposal plan status recorded', 'Go decision by the supervisor'],
+        self::NEGOTIATION => ['Price, terms and procurement route agreed or documented'],
+        self::CONTRACTING => ['Award letter, LSO, service order or agreement reference captured'],
+        self::CLOSING => [],
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const ACTIVITY_OUTCOMES = [
+        'reached' => 'Reached the client',
+        'not_reached' => 'Not reached',
+        'left_message' => 'Left a message',
+        'meeting_held' => 'Meeting held',
+        'documents_delivered' => 'Documents delivered',
+        'portal_action' => 'Tender or portal action done',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const PROCUREMENT_ROUTES = [
+        'tender' => 'Tender', 'direct' => 'Direct procurement', 'framework' => 'Framework', 'circular' => 'Government circular', 'unknown' => 'Not known yet',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const PROGRESS_STATES = ['not_started' => 'Not started', 'in_progress' => 'In progress', 'done' => 'Done', 'unknown' => 'Not known'];
+
+    /**
+     * @var array<string, string>
+     */
+    public const DOCUMENTS = [
+        'circular' => 'Circular', 'introduction_letter' => 'Introduction letter (WIC letterhead)', 'compliance_pack' => 'Compliance pack',
+        'tender_documents' => 'Tender documents', 'proposal' => 'Proposal',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const NOT_INTERESTED_REASONS = [
+        'no_disposal_need' => 'No disposal need now', 'has_provider' => 'Already has a provider', 'budget' => 'No budget or approval',
+        'policy' => 'Policy or procurement restriction', 'no_response' => 'Stopped responding', 'other' => 'Other',
+    ];
+
+    /**
+     * Account closing types and the outcome each sets when approved.
+     *
+     * @var array<string, array{label: string, outcome: string}>
+     */
+    public const CLOSING_TYPES = [
+        'lost' => ['label' => 'Lost', 'outcome' => 'lost'],
+        'not_interested' => ['label' => 'Not interested', 'outcome' => self::NOT_INTERESTED],
+        'dormant' => ['label' => 'Dormant', 'outcome' => 'dormant'],
+        'duplicate' => ['label' => 'Duplicate', 'outcome' => 'duplicate'],
+        'not_a_fit' => ['label' => 'Not a fit', 'outcome' => 'lost'],
+    ];
+
+    public static function nextStage(string $stage): ?string
+    {
+        $keys = array_keys(self::STAGES);
+        $at = array_search($stage, $keys, true);
+
+        return $at === false ? null : ($keys[$at + 1] ?? null);
+    }
+
+    public static function stageIndex(string $stage): int
+    {
+        return (int) array_search($stage, array_keys(self::STAGES), true);
+    }
+
+    /**
      * The new stage, status and flags for a legacy report position (main stage + sub-stage).
      *
      * @return array{stage: ?string, status: string, review: bool, go_no_go: ?string, outcome: ?string, execution: ?string}

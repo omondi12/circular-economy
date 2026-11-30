@@ -78,6 +78,7 @@ class RmDashboardController extends Controller
 
     public function create(): View
     {
+        $this->ensureRmsRecordCollections();
         $user = Auth::user();
         $assignedMinistryIds = $user->assignedMinistries()->pluck('id')->all();
         $assignedStateDepartmentIds = $user->assignedStateDepartments()->pluck('id')->all();
@@ -148,6 +149,7 @@ class RmDashboardController extends Controller
 
     public function store(Request $request, LotPricingService $pricing): RedirectResponse
     {
+        $this->ensureRmsRecordCollections();
         $user = Auth::user();
         $assignedMinistryIds = $user->assignedMinistries()->pluck('id')->all();
         $assignedStateDepartmentIds = $user->assignedStateDepartments()->pluck('id')->all();
@@ -481,5 +483,13 @@ class RmDashboardController extends Controller
         return redirect()->route('rm.dashboard')->with('status', $existingLso
             ? "Collection recorded and added to LSO {$existingLso->reference_number}. Its original amount and document are unchanged."
             : 'Collection recorded successfully.');
+    }
+
+    /**
+     * Collections moved to execution (2026-11-30): an RM records one only while RM_RECORDS_COLLECTIONS is on.
+     */
+    private function ensureRmsRecordCollections(): void
+    {
+        abort_unless(Auth::user()->isAdmin() || config('services.collections.rm_records'), 403, 'Collections are now recorded by the Execution Manager on the job order.');
     }
 }

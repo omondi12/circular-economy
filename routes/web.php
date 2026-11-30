@@ -2,18 +2,22 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ClientReportController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExecutionController;
 use App\Http\Controllers\LsoController;
 use App\Http\Controllers\LsoExecutionController;
 use App\Http\Controllers\NawiriTreasuryController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PipelineController;
 use App\Http\Controllers\RequisitionController;
 use App\Http\Controllers\RmAllocationController;
 use App\Http\Controllers\RmDashboardController;
 use App\Http\Controllers\RmTargetController;
+use App\Http\Controllers\SalesDashboardController;
 use App\Http\Controllers\ServiceOrderController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -47,6 +51,7 @@ Route::middleware('dashboard.key')->group(function () {
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [OrderController::class, 'export'])->name('orders.export');
     Route::get('/lso-execution', [LsoExecutionController::class, 'index'])->name('lso-execution.index');
+    Route::get('/sales-dashboard', [SalesDashboardController::class, 'index'])->name('sales.dashboard');
 
     Route::prefix('collections')->name('collections.')->group(function () {
         Route::get('/', [CollectionController::class, 'index'])->name('index');
@@ -131,6 +136,40 @@ Route::prefix('supervisor')->name('supervisor.')->middleware(['auth', 'role:supe
 
     Route::get('/reports/{report}/edit', [ClientReportController::class, 'rmEditReport'])->name('reports.edit');
     Route::put('/reports/{report}', [ClientReportController::class, 'rmUpdateReport'])->name('reports.update');
+});
+
+// Sales pipeline, approvals and execution (2026-11-30, Prompt v2 phases C to E). Who may do what on each record is
+// checked in OpportunityService, ApprovalService and ExecutionService; these groups only keep out roles with no part.
+Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,execution_manager,head_of_operations'])->group(function () {
+    Route::get('/pipeline', [PipelineController::class, 'index'])->name('pipeline.index');
+    Route::get('/pipeline/review', [PipelineController::class, 'review'])->name('pipeline.review');
+    Route::get('/my-day', [PipelineController::class, 'myDay'])->name('pipeline.my-day');
+    Route::get('/pipeline/{opportunity}', [PipelineController::class, 'show'])->name('pipeline.show');
+    Route::post('/pipeline/{opportunity}/stage', [PipelineController::class, 'move'])->name('pipeline.move');
+    Route::post('/pipeline/{opportunity}/go-no-go', [PipelineController::class, 'goNoGo'])->name('pipeline.go-no-go');
+    Route::post('/pipeline/{opportunity}/next-actions', [PipelineController::class, 'storeNextAction'])->name('pipeline.next-actions.store');
+    Route::post('/next-actions/{nextAction}/done', [PipelineController::class, 'completeNextAction'])->name('next-actions.done');
+    Route::post('/reports/{report}/review', [PipelineController::class, 'reviewReport'])->name('reports.review');
+    Route::post('/report-comments/{comment}/acknowledge', [PipelineController::class, 'acknowledge'])->name('report-comments.acknowledge');
+
+    Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
+    Route::get('/approvals/create', [ApprovalController::class, 'create'])->name('approvals.create');
+    Route::post('/approvals', [ApprovalController::class, 'store'])->name('approvals.store');
+    Route::get('/approvals/{salesRequest}', [ApprovalController::class, 'show'])->name('approvals.show');
+    Route::post('/approvals/{salesRequest}/act', [ApprovalController::class, 'act'])->name('approvals.act');
+    Route::put('/approvals/{salesRequest}', [ApprovalController::class, 'resubmit'])->name('approvals.resubmit');
+    Route::post('/approvals/{salesRequest}/withdraw', [ApprovalController::class, 'withdraw'])->name('approvals.withdraw');
+    Route::get('/approvals/{salesRequest}/attachment', [ApprovalController::class, 'attachment'])->name('approvals.attachment');
+
+    Route::get('/execution', [ExecutionController::class, 'index'])->name('execution.index');
+    Route::get('/execution/job-orders/{jobOrder}', [ExecutionController::class, 'show'])->name('execution.show');
+    Route::post('/execution/job-orders/{jobOrder}/assign', [ExecutionController::class, 'assign'])->name('execution.assign');
+    Route::post('/execution/job-orders/{jobOrder}/advance', [ExecutionController::class, 'advance'])->name('execution.advance');
+    Route::post('/execution/job-orders/{jobOrder}/status', [ExecutionController::class, 'status'])->name('execution.status');
+    Route::post('/execution/job-orders/{jobOrder}/order', [ExecutionController::class, 'registerOrder'])->name('execution.register-order');
+    Route::post('/execution/job-orders/{jobOrder}/auction-value', [ExecutionController::class, 'auctionValue'])->name('execution.auction-value');
+    Route::post('/execution/job-orders/{jobOrder}/collections', [ExecutionController::class, 'storeCollection'])->name('execution.collections.store');
+    Route::get('/execution/documents/{entry}', [ExecutionController::class, 'document'])->name('execution.document');
 });
 
 // A requester's own facilitation (transport/airtime) requests - RMs,

@@ -51,4 +51,9 @@ class ServiceOrder extends Model
     {
         return (int) $this->collections->sum(fn (Collection $c) => (int) $c->lsoLot?->expected_revenue_minor);
     }
+
+    public function opportunity(): BelongsTo
+    {
+        return $this->belongsTo(Opportunity::class);
+    }
 }

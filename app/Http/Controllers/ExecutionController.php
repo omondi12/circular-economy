@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\JobOrder;
+use App\Models\JobOrderStageHistory;
+use App\Models\User;
+use App\Services\ExecutionService;
+use App\Support\ExecutionPipeline;
+use App\Support\WasteCategories;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+/**
+ * Execution work (2026-11-30, Prompt v2 phase E): the job order queue and each job order's page, where the Execution
+ * Manager moves it through its stages, records collections and registers its order. The rules live in
+ * ExecutionService.
+ */
+class ExecutionController extends Controller
+{
+    public function __construct(private readonly ExecutionService $service) {}
+
+    public function index(Request $request): View
+    {
+        $user = $request->user();
+        $filters = [
+            'lot' => in_array($request->query('lot'), ['1', '2'], true) ? (int) $request->query('lot') : null,
+            'status' => array_key_exists((string) $request->query('status'), ExecutionPipeline::STATUSES) ? (string) $request->query('status') : null,
+            'manager_id' => ctype_digit((string) $request->query('manager_id')) ? (int) $request->query('manager_id') : null,
+            'unassigned' => $request->boolean('unassigned'),
+        ];
+
+        $jobOrders = $this->service->visibleTo($user)
+            ->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager'])->withCount('collections')
+            ->when($filters['lot'], fn ($q, $v) => $q->where('lot', $v))
+            ->when($filters['status'], fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->open())
+            ->when($filters['manager_id'], fn ($q, $v) => $q->where('execution_manager_id', $v))
+            ->when($filters['unassigned'], fn ($q) => $q->whereNull('execution_manager_id'))
+            ->orderBy('created_at')->get();
+
+        return view('execution.index', [
+            'jobOrders' => $jobOrders,
+            'filters' => $filters,
+            'managers' => User::whereIn('role', [User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS])->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    public function show(Request $request, JobOrder $jobOrder): View
+    {
+        $user = $request->user();
+        abort_unless($this->service->visibleTo($user)->whereKey($jobOrder->id)->exists(), 403);
+        $jobOrder->load(['history.user', 'collections.lsoLot', 'lso', 'serviceOrder', 'rm', 'executionManager', 'opportunity', 'salesRequest']);
+
+        return view('execution.show', [
+            'jo' => $jobOrder,
+            'client' => $jobOrder->client(),
+            'canUpdate' => $this->service->canUpdate($user, $jobOrder),
+            'canAssign' => $this->service->canAssign($user),
+            'managers' => User::whereIn('role', [User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS])->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'categories' => WasteCategories::categoriesFor($jobOrder->lot),
+            'lot' => $jobOrder->lot,
+        ]);
+    }
+
+    public function assign(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate(['execution_manager_id' => ['required', 'integer', 'exists:users,id']]);
+        $this->service->assign($jobOrder, User::findOrFail($data['execution_manager_id']), $request->user());
+
+        return back()->with('status', 'Assigned.');
+    }
+
+    public function advance(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:2000'], 'document' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,xls,xlsx,csv,doc,docx']]);
+        $this->service->advance($jobOrder, $request->user(), $data['note'] ?? null, $request->file('document'));
+        $jobOrder->refresh();
+
+        return back()->with('status', $jobOrder->status === 'completed' ? 'Handed to Finance; the job order is complete.' : 'Moved to '.$jobOrder->stageLabel().'.');
+    }
+
+    public function status(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate(['status' => ['required', Rule::in(['on_hold', 'in_progress', 'cancelled', 'returned_to_sales'])], 'reason' => ['required', 'string', 'max:1000']]);
+        $this->service->setStatus($jobOrder, $data['status'], $request->user(), $data['reason']);
+
+        return back()->with('status', ExecutionPipeline::STATUSES[$data['status']].'.');
+    }
+
+    public function registerOrder(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate([
+            'reference' => ['required', 'string', 'max:150'],
+            'order_date' => ['required', 'date', 'before_or_equal:today'],
+            'amount' => ['nullable', 'integer', 'min:1'],
+            'document' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp'],
+        ]);
+        $this->service->registerOrder($jobOrder, $data, $request->file('document'), $request->user());
+
+        return back()->with('status', 'Order registered.');
+    }
+
+    public function auctionValue(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate(['value' => ['required', 'integer', 'min:1']]);
+        $this->service->setAuctionValue($jobOrder, (int) $data['value'], $request->user());
+
+        return back()->with('status', 'Auction value recorded.');
+    }
+
+    public function storeCollection(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate([
+            'category' => ['required', 'string'],
+            'subcategory' => ['nullable', 'string'],
+            'unit' => ['required', 'string'],
+            'quantity' => ['required', 'numeric', 'min:0.01'],
+            'collection_date' => ['required', 'date', 'before_or_equal:today'],
+            'contact_person_name' => ['required', 'string', 'max:255'],
+            'contact_person_number' => ['required', 'string', 'max:50'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ]);
+        $this->service->recordCollection($jobOrder, $data, $request->user());
+
+        return back()->with('status', 'Collection recorded.');
+    }
+
+    public function document(Request $request, JobOrderStageHistory $entry): StreamedResponse
+    {
+        $jobOrder = JobOrder::findOrFail($entry->job_order_id);
+        abort_unless($this->service->visibleTo($request->user())->whereKey($jobOrder->id)->exists(), 403);
+        abort_unless($entry->document_path && Storage::disk('local')->exists($entry->document_path), 404);
+
+        return Storage::disk('local')->response($entry->document_path, $entry->document_original_filename);
+    }
+}

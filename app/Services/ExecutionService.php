@@ -1,0 +1,331 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AuditLog;
+use App\Models\Collection;
+use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
+use App\Models\Lso;
+use App\Models\LsoLot;
+use App\Models\ServiceOrder;
+use App\Models\StateCorporation;
+use App\Models\User;
+use App\Support\ExecutionPipeline;
+use App\Support\SalesPipeline;
+use App\Support\WasteCategories;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Execution of approved job orders (2026-11-30, Prompt v2 section 8), owned by the Head of Operations and the
+ * Execution Managers. Collections are recorded here now, by the Execution Manager, still credited to the job order's
+ * RM. A Lot 1 LSO is registered at value 0 and the auction sets its value.
+ */
+class ExecutionService
+{
+    public function __construct(private readonly LotPricingService $pricing) {}
+
+    /**
+     * Job orders a user sees: an Execution Manager their own and unassigned ones; the Head of Operations, the Head of
+     * Sales and admins every one; an RM or supervisor their own clients' (read only).
+     */
+    public function visibleTo(User $user): Builder
+    {
+        $query = JobOrder::query();
+
+        return match (true) {
+            $user->isAdmin() || $user->isHeadOfOperations() || $user->isHeadOfSales() || $user->isOfficeAdmin() => $query,
+            $user->isExecutionManager() => $query->where(fn ($q) => $q->where('execution_manager_id', $user->id)->orWhereNull('execution_manager_id')),
+            $user->isSupervisor() => $query->whereIn('rm_id', [$user->id, ...$user->rms()->pluck('id')->all()]),
+            default => $query->where('rm_id', $user->id),
+        };
+    }
+
+    /**
+     * May update this job order: its Execution Manager, the Head of Operations, an admin.
+     */
+    public function canUpdate(User $user, JobOrder $jobOrder): bool
+    {
+        return $user->isAdmin() || $user->isHeadOfOperations() || ($user->isExecutionManager() && $jobOrder->execution_manager_id === $user->id);
+    }
+
+    public function canAssign(User $user): bool
+    {
+        return $user->isAdmin() || $user->isHeadOfOperations();
+    }
+
+    public function assign(JobOrder $jobOrder, User $manager, User $actor): void
+    {
+        $this->authorize($this->canAssign($actor), 'Only the Head of Operations or an admin assigns job orders.');
+        if (! $manager->isExecutionManager() && ! $manager->isHeadOfOperations()) {
+            throw ValidationException::withMessages(['execution_manager_id' => 'Choose an Execution Manager.']);
+        }
+
+        $jobOrder->update(['execution_manager_id' => $manager->id, 'assigned_at' => $jobOrder->assigned_at ?? now()]);
+        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Assigned to '.$manager->name);
+        AuditLog::record('job_order.assigned', $jobOrder, ['number' => $jobOrder->number, 'manager' => $manager->name]);
+    }
+
+    /**
+     * Move to the next stage once the current stage's requirement is met. Moving into the Finance handoff completes
+     * the job order.
+     *
+     * @throws ValidationException
+     */
+    public function advance(JobOrder $jobOrder, User $actor, ?string $note, ?UploadedFile $document = null): void
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        if ($jobOrder->status !== 'in_progress') {
+            throw ValidationException::withMessages(['stage' => 'The job order is '.strtolower($jobOrder->statusLabel()).'.']);
+        }
+
+        $next = ExecutionPipeline::next($jobOrder->lot, $jobOrder->stage);
+        if ($next === null) {
+            throw ValidationException::withMessages(['stage' => 'This is the last stage.']);
+        }
+
+        $requirement = ExecutionPipeline::EXIT_REQUIREMENTS[$jobOrder->stage] ?? null;
+        $met = match ($requirement) {
+            'document' => $document !== null || $jobOrder->history()->where('to_stage', $jobOrder->stage)->whereNotNull('document_path')->exists(),
+            'note' => mb_strlen(trim((string) $note)) >= 10,
+            'order' => $jobOrder->lso_id !== null || $jobOrder->service_order_id !== null,
+            'value' => $jobOrder->value_minor > 0,
+            'collections' => $jobOrder->collections()->exists(),
+            default => true,
+        };
+        if (! $met) {
+            throw ValidationException::withMessages(['stage' => ExecutionPipeline::REQUIREMENT_LABELS[$requirement]]);
+        }
+
+        $completes = $next === ExecutionPipeline::FINANCE_HANDOFF;
+        $from = $jobOrder->stage;
+        $jobOrder->update([
+            'stage' => $next,
+            'stage_changed_at' => now(),
+            'status' => $completes ? 'completed' : 'in_progress',
+            'completed_at' => $completes ? now() : null,
+        ]);
+        $this->history($jobOrder, $next, $jobOrder->status, $actor, $note, $document, $from);
+        AuditLog::record('job_order.moved', $jobOrder, ['number' => $jobOrder->number, 'to' => $next, 'note' => $note]);
+    }
+
+    /**
+     * Put on hold, resume, cancel or return to Sales, with a reason. Returned to Sales reopens the opportunity.
+     *
+     * @throws ValidationException
+     */
+    public function setStatus(JobOrder $jobOrder, string $status, User $actor, string $reason): void
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $allowed = ['on_hold', 'in_progress', 'cancelled', 'returned_to_sales'];
+        if (! in_array($status, $allowed, true) || ! $jobOrder->isOpen() || $status === $jobOrder->status) {
+            throw ValidationException::withMessages(['status' => 'That change is not possible now.']);
+        }
+        if (mb_strlen(trim($reason)) < 5) {
+            throw ValidationException::withMessages(['reason' => 'Give the reason.']);
+        }
+
+        DB::transaction(function () use ($jobOrder, $status, $actor, $reason) {
+            $jobOrder->update(['status' => $status, 'status_reason' => $reason]);
+            $this->history($jobOrder, $jobOrder->stage, $status, $actor, $reason);
+            AuditLog::record('job_order.status', $jobOrder, ['number' => $jobOrder->number, 'status' => $status, 'reason' => $reason]);
+
+            if ($status === 'returned_to_sales' && $jobOrder->opportunity) {
+                $jobOrder->opportunity->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => null], 'system', 'Returned by Execution: '.$reason, $actor->id);
+            }
+        });
+    }
+
+    /**
+     * Register the client's order: a Lot 1 LSO (value 0 until the auction) or a Lot 2 service order. An existing LSO
+     * with the same reference is linked instead of duplicated.
+     *
+     * @param  array{reference: string, order_date: string, amount?: ?int}  $data
+     */
+    public function registerOrder(JobOrder $jobOrder, array $data, ?UploadedFile $document, User $actor): void
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        if ($jobOrder->lso_id || $jobOrder->service_order_id) {
+            throw ValidationException::withMessages(['reference' => 'The order is already registered.']);
+        }
+
+        $client = $jobOrder->client();
+        $ids = $this->clientColumns($client);
+
+        DB::transaction(function () use ($jobOrder, $data, $document, $actor, $client, $ids) {
+            if ($jobOrder->lot === 1) {
+                $lso = Lso::where('reference_number', $data['reference'])->first();
+                if (! $lso) {
+                    if (! $document) {
+                        throw ValidationException::withMessages(['document' => 'Upload the LSO document.']);
+                    }
+                    $lso = Lso::create([
+                        'reference_number' => $data['reference'], 'user_id' => $jobOrder->rm_id ?? $actor->id, 'customer_name' => $client?->name ?? 'Client',
+                        'state_corporation_id' => $ids['state_corporation_id'], 'ministry_id' => $ids['ministry_id'], 'state_department_id' => $ids['state_department_id'],
+                        'institution_id' => $ids['institution_id'], 'opportunity_id' => $jobOrder->opportunity_id, 'original_amount_minor' => 0,
+                        'issue_date' => $data['order_date'], 'document_path' => $document->store('lso-documents', 'local'),
+                        'document_original_filename' => $document->getClientOriginalName(), 'document_mime' => $document->getClientMimeType(), 'created_by' => $actor->id,
+                    ]);
+                }
+                $jobOrder->update(['lso_id' => $lso->id]);
+                $what = 'LSO '.$lso->reference_number;
+            } else {
+                if (! $document) {
+                    throw ValidationException::withMessages(['document' => 'Upload the service order document.']);
+                }
+                $order = ServiceOrder::create([
+                    'reference_number' => $data['reference'], 'customer_name' => $client?->name ?? 'Client', 'opportunity_id' => $jobOrder->opportunity_id,
+                    'user_id' => $jobOrder->rm_id ?? $actor->id, 'order_date' => $data['order_date'],
+                    'amount_minor' => isset($data['amount']) ? $data['amount'] * 100 : ($jobOrder->value_minor ?: null),
+                    'document_path' => $document->store('service-orders', 'local'), 'document_original_filename' => $document->getClientOriginalName(),
+                    'document_mime' => $document->getClientMimeType(), 'created_by' => $actor->id,
+                ]);
+                $jobOrder->update(['service_order_id' => $order->id]);
+                $what = 'Service order '.$order->reference_number;
+            }
+
+            $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, $what.' registered');
+            AuditLog::record('job_order.order_registered', $jobOrder, ['number' => $jobOrder->number, 'order' => $what]);
+        });
+    }
+
+    /**
+     * The sale value the auction reached (Lot 1): set on the job order and its LSO.
+     */
+    public function setAuctionValue(JobOrder $jobOrder, int $kes, User $actor): void
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        if ($jobOrder->lot !== 1 || ! $jobOrder->lso) {
+            throw ValidationException::withMessages(['value' => 'Register the LSO first; the auction value is for Lot 1.']);
+        }
+        if ($kes < 1) {
+            throw ValidationException::withMessages(['value' => 'Enter the value the auction reached.']);
+        }
+
+        $jobOrder->update(['value_minor' => $kes * 100]);
+        $jobOrder->lso->update(['original_amount_minor' => $kes * 100, 'updated_by' => $actor->id]);
+        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Auction value KES '.number_format($kes));
+        AuditLog::record('job_order.auction_value', $jobOrder, ['number' => $jobOrder->number, 'value' => $kes]);
+    }
+
+    /**
+     * A collection of materials, recorded by the Execution Manager against the job order and credited to its RM. A
+     * Lot 2 collection is priced at the contract rate and waits for Finance to confirm its revenue.
+     *
+     * @param  array{category: string, subcategory?: ?string, unit: string, quantity: float|string, collection_date: string, contact_person_name: string, contact_person_number: string, description?: ?string}  $data
+     */
+    public function recordCollection(JobOrder $jobOrder, array $data, User $actor): Collection
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $lot = $jobOrder->lot;
+        $subcategory = WasteCategories::hasSubcategories($lot) ? ($data['subcategory'] ?? null) : null;
+
+        if (! WasteCategories::isValidCategory($lot, $data['category'])) {
+            throw ValidationException::withMessages(['category' => 'Choose a category of the job order\'s lot.']);
+        }
+        if (WasteCategories::hasSubcategories($lot) && ! WasteCategories::isValidSubcategory($lot, $data['category'], $subcategory)) {
+            throw ValidationException::withMessages(['subcategory' => 'Choose a subcategory of that category.']);
+        }
+        if (! WasteCategories::isValidUnit($lot, $data['category'], $subcategory, $data['unit'])) {
+            throw ValidationException::withMessages(['unit' => 'Choose a unit valid for that category.']);
+        }
+        if (! $jobOrder->isOpen()) {
+            throw ValidationException::withMessages(['category' => 'The job order is '.strtolower($jobOrder->statusLabel()).'.']);
+        }
+
+        $client = $jobOrder->client();
+        $rm = $jobOrder->rm;
+
+        return DB::transaction(function () use ($jobOrder, $data, $actor, $client, $rm, $lot, $subcategory) {
+            $collection = Collection::create([
+                ...$this->clientColumns($client),
+                'entity_type' => $client instanceof StateCorporation ? 'client' : 'ministry',
+                'entity_name' => $client?->name ?? 'Client',
+                'contact_person_name' => $data['contact_person_name'],
+                'contact_person_number' => $data['contact_person_number'],
+                'lot' => $lot,
+                'category' => $data['category'],
+                'subcategory' => $subcategory,
+                'unit' => $data['unit'],
+                'quantity' => $data['quantity'],
+                'description' => $data['description'] ?? null,
+                'collection_date' => $data['collection_date'],
+                'user_id' => $rm?->id ?? $actor->id,
+                'relationship_manager' => $rm?->name,
+                'collected_by' => $actor->name,
+                'recorded_by' => $actor->id,
+                'job_order_id' => $jobOrder->id,
+                'lso_id' => $jobOrder->lso_id,
+                'service_order_id' => $jobOrder->service_order_id,
+            ]);
+
+            if ($lot === WasteCategories::LOT_DISPOSAL) {
+                $charge = $this->pricing->calculateLot2ChargeMinor($collection->category, $collection->unit, (float) $collection->quantity);
+                $bucket = $this->pricing->contractBucketFor($collection->category);
+                LsoLot::create([
+                    'collection_id' => $collection->id,
+                    'rate_minor' => $charge !== null && $bucket ? $this->pricing->rateMinorFor($bucket) : null,
+                    'expected_revenue_minor' => $charge,
+                    'status' => LsoLot::STATUS_PENDING,
+                ]);
+            } else {
+                LsoLot::create(['collection_id' => $collection->id]);
+            }
+
+            AuditLog::record('collection.created', $collection, ['job_order' => $jobOrder->number, 'quantity' => $collection->quantity, 'unit' => $collection->unit, 'recorded_by' => $actor->name]);
+
+            return $collection;
+        });
+    }
+
+    /**
+     * The client columns a collection or LSO carries.
+     *
+     * @return array{state_corporation_id: ?int, ministry_id: ?int, state_department_id: ?int, institution_id: ?int}
+     */
+    private function clientColumns(StateCorporation|GovernmentEntity|null $client): array
+    {
+        $columns = ['state_corporation_id' => null, 'ministry_id' => null, 'state_department_id' => null, 'institution_id' => null];
+
+        if ($client instanceof StateCorporation) {
+            $department = $client->stateDepartmentEntity();
+
+            return ['state_corporation_id' => $client->id, 'state_department_id' => $department?->id, 'ministry_id' => $department?->parent_id] + $columns;
+        }
+        if ($client instanceof GovernmentEntity) {
+            $chain = collect([$client, $client->parent, $client->parent?->parent])->filter();
+            foreach ($chain as $entity) {
+                match ((int) $entity->level) {
+                    GovernmentEntity::LEVEL_MINISTRY => $columns['ministry_id'] = $entity->id,
+                    GovernmentEntity::LEVEL_STATE_DEPARTMENT => $columns['state_department_id'] = $entity->id,
+                    default => $columns['institution_id'] = $entity->id,
+                };
+            }
+        }
+
+        return $columns;
+    }
+
+    private function history(JobOrder $jobOrder, string $stage, string $status, User $actor, ?string $note, ?UploadedFile $document = null, ?string $from = null): void
+    {
+        $jobOrder->history()->create([
+            'from_stage' => $from,
+            'to_stage' => $stage,
+            'from_status' => null,
+            'to_status' => $status,
+            'user_id' => $actor->id,
+            'note' => $note,
+            'document_path' => $document?->store('job-order-documents', 'local'),
+            'document_original_filename' => $document?->getClientOriginalName(),
+            'created_at' => now(),
+        ]);
+    }
+
+    private function authorize(bool $allowed, string $message): void
+    {
+        abort_unless($allowed, 403, $message);
+    }
+}

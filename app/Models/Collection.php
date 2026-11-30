@@ -19,6 +19,8 @@ class Collection extends Model
     ];
 
     protected $fillable = [
+        'job_order_id',
+        'recorded_by',
         'entity_name',
         'county',
         'commission',
@@ -71,22 +73,22 @@ class Collection extends Model
 
     public function ministry(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class, 'ministry_id');
+        return $this->belongsTo(GovernmentEntity::class, 'ministry_id')->withTrashed();
     }
 
     public function stateDepartmentEntity(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class, 'state_department_id');
+        return $this->belongsTo(GovernmentEntity::class, 'state_department_id')->withTrashed();
     }
 
     public function institution(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class, 'institution_id');
+        return $this->belongsTo(GovernmentEntity::class, 'institution_id')->withTrashed();
     }
 
     public function stateCorporation(): BelongsTo
     {
-        return $this->belongsTo(StateCorporation::class);
+        return $this->belongsTo(StateCorporation::class)->withTrashed();
     }
 
     /**

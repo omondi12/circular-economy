@@ -19,6 +19,8 @@ class ClientReportOptions
         'WhatsApp / Message',
         'Virtual meeting',
         'Follow-up',
+        'Meeting',
+        'Tender / portal action',
     ];
 
     public const STAGES = [

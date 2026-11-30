@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\ClientReport;
 use App\Models\Collection;
 use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\Opportunity;
 use App\Models\ServiceOrder;
@@ -127,8 +128,15 @@ class SalesPipelineBackfillTest extends TestCase
         $this->assertSame([8, 0, 0, 0], [$check['clients'], $check['clients_without_stage'], $check['lsos_unlinked'], $check['service_orders_unlinked']]);
         $this->assertSame($check['opportunities'], array_sum($check['by_stage']) + array_sum($check['by_outcome']));
 
+        // Every existing order and the client reported at auction become legacy job orders; collections move onto them
+        $this->assertSame(3, $result['legacy_job_orders']);
+        $this->assertSame([1, 'lso_registered'], [JobOrder::where('lso_id', Lso::sole()->id)->sole()->lot, JobOrder::where('lso_id', Lso::sole()->id)->sole()->stage]);
+        $hospitalJob = JobOrder::where('service_order_id', $order->id)->sole();
+        $this->assertSame(['collection', 1, true], [$hospitalJob->stage, $hospitalJob->collections()->count(), $hospitalJob->legacy]);
+        $this->assertSame('auction', JobOrder::where('opportunity_id', $opportunity($kplc)->id)->sole()->stage);
+
         // Running it again changes nothing
-        $this->assertSame([0, 0, 0, 0], array_values(array_intersect_key(app(PipelineBackfill::class)->run(), array_flip(['from_reports', 'without_reports', 'lsos_linked', 'service_orders_linked']))));
+        $this->assertSame([0, 0, 0, 0, 0], array_values(array_intersect_key(app(PipelineBackfill::class)->run(), array_flip(['from_reports', 'without_reports', 'lsos_linked', 'service_orders_linked', 'legacy_job_orders']))));
         $this->artisan('pipeline:backfill --check')->assertSuccessful()->expectsOutputToContain('Every client has a stage.');
     }
 

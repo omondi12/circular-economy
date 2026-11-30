@@ -20,6 +20,14 @@
         </header>
 
         {{-- People & RM Operations: who's operating, and how much ground is covered. --}}
+        <h2 class="section-title">Pipeline &amp; Execution</h2>
+        <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            <x-stat-tile label="Open opportunities" icon="layout-dashboard" tone="green" :value="number_format($opportunitiesByStage->sum())" :hint="collect(\App\Support\SalesPipeline::STAGES)->map(fn ($label, $stage) => $label.' '.($opportunitiesByStage[$stage] ?? 0))->join(' · ')" :href="route('pipeline.index')" />
+            <x-stat-tile label="Pending approvals" icon="stamp" tone="gold" :value="number_format($pendingApprovals)" hint="Job orders, closings and deletions" :href="route('approvals.index')" />
+            <x-stat-tile label="Job orders in execution" icon="recycle" tone="teal" :value="number_format($jobOrdersInExecution)" :href="route('execution.index')" />
+            <x-stat-tile label="Sales dashboard" icon="search" tone="violet" value="Open" hint="Pipeline, reporting and approvals" :href="route('sales.dashboard')" />
+        </div>
+
         <h2 class="section-title">People &amp; RM Operations</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
             <x-stat-tile

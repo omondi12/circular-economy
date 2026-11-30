@@ -6,8 +6,10 @@ use App\Models\AuditLog;
 use App\Models\ClientReport;
 use App\Models\StateCorporation;
 use App\Models\User;
+use App\Services\OpportunityService;
 use App\Services\ReportActivity;
 use App\Services\ReportAnalysis;
+use App\Services\ReportRecorder;
 use App\Support\ClientReportOptions;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +17,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -100,20 +101,10 @@ class ClientReportController extends Controller
         ]);
     }
 
-    public function store(Request $request, StateCorporation $client): RedirectResponse
+    public function store(Request $request, StateCorporation $client, ReportRecorder $recorder): RedirectResponse
     {
-        $data = $this->validatedReport($request);
-
-        $report = $client->reports()->create([
-            ...$data,
-            'created_by' => $request->user()->id,
-        ]);
-
-        AuditLog::record('client.report_logged', $report, [
-            'client' => $client->name,
-            'report_date' => $data['report_date'],
-            'current_stage' => $data['current_stage'],
-        ]);
+        $data = $request->validate(ReportRecorder::rules());
+        $recorder->record($client, $data, $request->user(), (int) ($data['rm_id'] ?? $client->effectiveAssignedRmId() ?? $request->user()->id), $request->file('document'));
 
         return redirect()->route('admin.clients.reports.index', $client)
             ->with('status', "Report logged for {$client->name}.");
@@ -205,24 +196,13 @@ class ClientReportController extends Controller
         ]);
     }
 
-    public function rmStore(Request $request, StateCorporation $client): RedirectResponse
+    public function rmStore(Request $request, StateCorporation $client, ReportRecorder $recorder): RedirectResponse
     {
         $this->authorizeOwnClient($client);
 
-        $data = $this->validatedReport($request);
-        $user = $request->user();
-
-        $report = $client->reports()->create([
-            ...$data,
-            'rm_id' => $user->id,
-            'created_by' => $user->id,
-        ]);
-
-        AuditLog::record('client.report_logged', $report, [
-            'client' => $client->name,
-            'report_date' => $data['report_date'],
-            'current_stage' => $data['current_stage'],
-        ]);
+        $data = $request->validate(ReportRecorder::rules());
+        unset($data['rm_id']);
+        $recorder->record($client, $data, $request->user(), $request->user()->id, $request->file('document'));
 
         return redirect()->route($this->routePrefix().'.clients.reports.index', $client)
             ->with('status', "Report logged for {$client->name}.");
@@ -303,57 +283,27 @@ class ClientReportController extends Controller
         abort_unless($user->isAdmin() || $client->effectiveAssignedRmId() === $user->id, 403);
     }
 
-    private function reportRules(): array
+    /**
+     * Correcting a logged report (2026-11-30): its own fields only. The stage belongs to the opportunity now and is
+     * changed on the pipeline, not by editing a report.
+     *
+     * @return array<string, mixed>
+     */
+    private function validatedReport(Request $request, ?ClientReport $existing = null): array
     {
-        return [
+        $data = $request->validate([
             'rm_id' => ['nullable', 'integer', 'exists:users,id'],
-            'report_date' => ['required', 'date'],
+            'report_date' => ['required', 'date', 'before_or_equal:today'],
             'engagement_type' => ['required', Rule::in(ClientReportOptions::ENGAGEMENT_TYPES)],
             'contact_person' => ['nullable', 'string', 'max:255'],
             'contact_person_phone' => ['nullable', 'string', 'max:30'],
             'outcome' => ['required', 'string', 'max:2000'],
-            'lot' => ['required', 'integer', Rule::in(array_keys(ClientReportOptions::LOTS))],
-            'stage_choice' => ['required', 'string', 'max:200'],
-            'document' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,xls,xlsx,csv,doc,docx'],
             'next_action' => ['nullable', 'string', 'max:255'],
-            'follow_up_date' => ['nullable', 'date'],
+            'follow_up_date' => ['nullable', 'date', 'after:report_date', 'before:'.today()->addDays(OpportunityService::NEXT_ACTION_WINDOW_DAYS + 1)->toDateString()],
             'comments' => ['nullable', 'string', 'max:2000'],
-        ];
-    }
+        ]);
 
-    /**
-     * The report's fields from the form (2026-11-27): the lot, then the stage picked as "main::sub" from that lot's
-     * pipeline, split into stage and current_stage. A document (auction list, invoice) is kept only at the stages that
-     * take one; a new one replaces the old.
-     *
-     * @return array<string, mixed>
-     *
-     * @throws ValidationException when the stage is not one of the lot's
-     */
-    private function validatedReport(Request $request, ?ClientReport $existing = null): array
-    {
-        $data = $request->validate($this->reportRules());
-        [$stage, $sub] = array_pad(explode('::', $data['stage_choice'], 2), 2, '');
-
-        if (! ClientReportOptions::isValid((int) $data['lot'], $stage, $sub)) {
-            throw ValidationException::withMessages(['stage_choice' => 'Pick a stage from the lot\'s list.']);
-        }
-
-        unset($data['stage_choice'], $data['document']);
-        $data += ['stage' => $stage, 'current_stage' => $sub];
-        $data['lot'] = (int) $data['lot'];
-
-        if ($request->hasFile('document') && array_key_exists($stage, ClientReportOptions::DOCUMENT_STAGES)) {
-            $file = $request->file('document');
-            $data['document_path'] = $file->store('report-documents', 'local');
-            $data['document_original_filename'] = $file->getClientOriginalName();
-
-            if ($existing?->document_path) {
-                Storage::disk('local')->delete($existing->document_path);
-            }
-        }
-
-        return $data;
+        return $data + ['current_stage' => $existing?->current_stage];
     }
 
     /**

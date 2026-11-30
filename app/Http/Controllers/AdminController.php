@@ -6,11 +6,14 @@ use App\Models\AuditLog;
 use App\Models\ClientReport;
 use App\Models\Collection;
 use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\LsoLot;
 use App\Models\LsoPayment;
+use App\Models\Opportunity;
 use App\Models\Requisition;
 use App\Models\RmTarget;
+use App\Models\SalesRequest;
 use App\Models\ServiceOrder;
 use App\Models\StateCorporation;
 use App\Models\User;
@@ -113,6 +116,10 @@ class AdminController extends Controller
             'requisitionPendingCount' => ($isSupervisor || $isExecutionManager)
                 ? Requisition::where('requester_id', $viewer->id)->where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count()
                 : Requisition::where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count(),
+            // Pipeline, approvals and execution at a glance (2026-11-30)
+            'opportunitiesByStage' => Opportunity::open()->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage'),
+            'pendingApprovals' => SalesRequest::pending()->count(),
+            'jobOrdersInExecution' => JobOrder::open()->count(),
             'lsoCount' => $lsos->count(),
             'lsoFullyPaidCount' => $lsoFullyPaidCount,
             'lsoInProgressCount' => $lsos->count() - $lsoFullyPaidCount - $lsoCancelledCount,
@@ -705,7 +712,7 @@ class AdminController extends Controller
 
         $name = $stateCorporation->name;
         AuditLog::record('client.deleted', null, ['client' => $name]);
-        $stateCorporation->delete();
+        $stateCorporation->forceDelete();
 
         return redirect()->route('admin.assign-rms', ['view' => 'clients'])->with('status', "{$name} deleted.");
     }

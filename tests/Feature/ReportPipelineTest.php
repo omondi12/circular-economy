@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\ClientReport;
+use App\Models\Contact;
+use App\Models\SalesRequest;
 use App\Models\StateCorporation;
 use App\Models\User;
 use App\Services\ReportAnalysis;
@@ -52,37 +54,46 @@ class ReportPipelineTest extends TestCase
         $this->assertCount(7, ClientReportOptions::PIPELINES[1]['auction']['subs']);
     }
 
-    public function test_a_report_records_the_lot_main_stage_sub_stage_and_an_auction_list(): void
+    public function test_a_structured_report_classifies_the_lot_and_sets_the_next_action_but_not_the_stage(): void
     {
-        $this->log(['lot' => 1, 'stage_choice' => 'auction::Auction date set', 'document' => UploadedFile::fake()->create('bidders.xlsx', 20)])
-            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->log([
+            'lot' => 1, 'activity_outcome' => 'meeting_held', 'outcome' => 'Met procurement; they have 12 old vehicles to dispose of.',
+            'contact_name' => 'Jane Wanjiru', 'contact_role' => 'Procurement Manager', 'contact_phone' => '0712345678', 'contact_procurement' => '1',
+            'asset_types' => 'Old vehicles', 'estimated_value' => 1_500_000, 'documents_sent' => ['circular'],
+            'waiting_on' => 'waiting_client', 'next_action_type' => 'send_documents', 'next_action_due' => today()->addDays(3)->toDateString(),
+            'document' => UploadedFile::fake()->create('letter.pdf', 20),
+        ])->assertRedirect()->assertSessionHasNoErrors();
 
         $report = ClientReport::sole();
-        $this->assertSame([1, 'auction', 'Auction date set'], [$report->lot, $report->stage, $report->current_stage]);
-        $this->assertSame('Lot 1 · Stage 5 · Auction', $report->stageHeading());
-        $this->assertSame('bidders.xlsx', $report->document_original_filename);
+        $opportunity = $this->client->opportunities()->sole();
+        $this->assertSame([1, 'prospecting', 'waiting_client'], [$opportunity->lot, $opportunity->stage, $opportunity->status]);
+        $this->assertSame([$opportunity->id, 'prospecting', 'Waiting on client'], [$report->opportunity_id, $report->stage, $report->current_stage]);
+        $this->assertSame('Lot 1 · Sales stage 1 · Prospecting', $report->stageHeading());
+        $this->assertSame(150_000_000, $opportunity->estimated_value_minor);
+        $this->assertSame('Jane Wanjiru', $report->contact?->name ?? Contact::sole()->name);
+        $this->assertSame(['send_documents', 'open'], [$opportunity->nextActions()->sole()->type, $opportunity->nextActions()->sole()->status]);
         Storage::disk('local')->assertExists($report->document_path);
 
-        $this->get(route('reports.index'))->assertOk()->assertSee('Lot 1 · Stage 5 · Auction')->assertSee('Auction date set')->assertSee('Auction list')->assertSee('bidders.xlsx');
-        $this->get(route('reports.document', $report))->assertOk();
-
-        // Every report form has the lot, the stage picker and the upload
-        foreach ([route('admin.clients.reports.index', $this->client), route('admin.reports.edit', $report), route('rm.clients.reports.index', $this->client), route('rm.reports.edit', $report)] as $form) {
-            $this->get($form)->assertOk()->assertSee('Lot 1 · Sale of disposal items')->assertSee('name="stage_choice"', false)->assertSee('multipart/form-data', false)->assertSee('Certificate of sale issued to the successful bidder', false)->assertSee('Collection report pending', false);
+        // Every report form has the new fields; the edit forms no longer change the stage
+        foreach ([route('admin.clients.reports.index', $this->client), route('rm.clients.reports.index', $this->client)] as $form) {
+            $this->get($form)->assertOk()->assertSee('name="activity_outcome"', false)->assertSee('name="next_action_due"', false)->assertSee('Disposal intelligence')->assertSee('multipart/form-data', false);
         }
+        $this->get(route('admin.reports.edit', $report))->assertOk()->assertDontSee('name="stage_choice"', false);
     }
 
-    public function test_the_stage_must_be_one_of_the_lots_and_documents_only_stay_where_they_belong(): void
+    public function test_dates_are_checked_and_a_next_action_is_required(): void
     {
-        // Auction is Lot 1 only
-        $this->log(['lot' => 2, 'stage_choice' => 'auction::Auction done'])->assertSessionHasErrors('stage_choice');
+        $base = ['lot' => 2, 'activity_outcome' => 'reached', 'outcome' => 'Spoke to the hospital about medical waste.'];
+
+        $this->log([...$base, 'report_date' => today()->addDay()->toDateString(), 'next_action_type' => 'call', 'next_action_due' => today()->addDays(2)->toDateString()])->assertSessionHasErrors('report_date');
+        $this->log($base)->assertSessionHasErrors('next_action_type');
+        $this->log([...$base, 'next_action_type' => 'call', 'next_action_due' => '2026-01-15'])->assertSessionHasErrors('next_action_due');
+        $this->log([...$base, 'outcome' => 'Too short'])->assertSessionHasErrors('outcome');
         $this->assertSame(0, ClientReport::count());
 
-        // A document at a stage that takes none is not kept
-        $this->log(['lot' => 2, 'stage_choice' => 'service_provider::Provider selection', 'document' => UploadedFile::fake()->create('x.pdf', 5)])->assertSessionHasNoErrors();
-        $report = ClientReport::sole();
-        $this->assertSame([2, 'service_provider', 'Provider selection', null], [$report->lot, $report->stage, $report->current_stage, $report->document_path]);
-        $this->assertSame('Lot 2 · Stage 3 · Service provider', $report->stageHeading());
+        // "Not interested" needs no next action: it sends an account closing for approval instead
+        $this->log([...$base, 'not_interested' => '1', 'not_interested_reason' => 'has_provider', 'revisit_date' => today()->addMonths(6)->toDateString()])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(['closing', 'supervisor_approved'], [SalesRequest::sole()->type, SalesRequest::sole()->status]);
     }
 
     public function test_reports_logged_before_are_negotiation_and_clients_past_it_are_hot(): void
@@ -94,8 +105,10 @@ class ReportPipelineTest extends TestCase
         $migration->up();
         $this->assertSame('negotiation', ClientReport::sole()->stage);
         $this->assertSame('Negotiation › Meeting held', ClientReport::sole()->stageLine());
+        $this->assertSame('Stage 1 · Negotiation', ClientReport::sole()->stageHeading());
 
-        $this->log(['lot' => 1, 'stage_choice' => 'contracting::Contract awarded']);
+        // A report logged on the 27 Nov form, at Contracting
+        ClientReport::create(['state_corporation_id' => $this->client->id, 'report_date' => '2026-11-28', 'engagement_type' => 'Phone call', 'outcome' => 'Awarded', 'lot' => 1, 'stage' => 'contracting', 'current_stage' => 'Contract awarded']);
         $analysis = app(ReportAnalysis::class)->build();
         $client = $analysis['clients']->first();
         $this->assertSame(['Contracting › Contract awarded', 'contracting', true], [$client['stage'], $client['phase'], $client['hot']]);

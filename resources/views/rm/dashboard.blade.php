@@ -11,12 +11,14 @@
                 </div>
 
                 <div class="grid grid-cols-1 min-[400px]:grid-cols-2 sm:flex sm:flex-wrap sm:justify-center lg:justify-end gap-2 min-[400px]:[&>*:last-child]:col-span-2">
+                    @if (config('services.collections.rm_records'))
                     <a href="{{ route('rm.collections.create') }}" class="min-[400px]:col-span-2 btn bg-white text-brand-800 hover:bg-white/90 shadow-sm min-h-11">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                         </svg>
                         Record a Collection
                     </a>
+                    @endif
                     <a href="{{ route('rm.clients.index') }}" class="btn bg-white/15 ring-1 ring-white/25 text-white hover:bg-white/25 min-h-11">
                         <x-icon name="file-text" size="16" />
                         Log a Report

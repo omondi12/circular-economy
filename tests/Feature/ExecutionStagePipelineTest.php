@@ -5,12 +5,13 @@ namespace Tests\Feature;
 use App\Models\ClientReport;
 use App\Models\StateCorporation;
 use App\Models\User;
+use App\Services\PipelineBackfill;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * The stage pipeline on the LSO execution page (2026-11-29): each reported client at the stage of its latest report,
- * per lot, with the clients at each stage.
+ * The stage pipeline (2026-11-29) moved off the execution page to the sales dashboard (2026-11-30): every client's
+ * opportunity per lot and stage, mapped from its reports, with drill-down by supervisor and RM.
  */
 class ExecutionStagePipelineTest extends TestCase
 {
@@ -45,38 +46,34 @@ class ExecutionStagePipelineTest extends TestCase
         $report($client('Kenya Railways', $zamar), $zamar, '2026-11-10', null, 'negotiation', 'Awaiting response');
     }
 
-    public function test_each_client_stands_once_at_its_latest_reports_stage_per_lot(): void
+    public function test_the_pipeline_is_on_the_sales_dashboard_not_the_execution_page(): void
     {
-        $response = $this->get('/lso-execution?key=boss-key')->assertOk()
-            ->assertSee('Stage pipeline')->assertSee('Lot 1 · Sale of disposal items')->assertSee('Lot 2 · Disposal services')
-            ->assertSee('Lot not recorded')->assertSee('Collection of materials')->assertSee('Certificate of sale issued to the successful bidder')
-            ->assertSee('Kenya Power')->assertSee('Register bidders')->assertSee('Auction list');
+        app(PipelineBackfill::class)->run();
+
+        $this->get('/lso-execution?key=boss-key')->assertOk()->assertDontSee('Stage pipeline')->assertDontSee('Certificate of sale issued');
+
+        $response = $this->get('/sales-dashboard?key=boss-key')->assertOk()
+            ->assertSee('Sales dashboard')->assertSee('Pipeline by lot and stage')->assertSee('Allan Sifuna')->assertSee('Kadir Miriam');
 
         $pipeline = $response->viewData('pipeline');
-        $this->assertSame(4, $pipeline['clients']);
-        $this->assertSame([1, 2, 0], array_column($pipeline['lots'], 'lot'));
-
-        $lot1 = collect($pipeline['lots'][0]['stages'])->keyBy('key');
-        $this->assertSame(['negotiation' => 0, 'contracting' => 1, 'assessment' => 0, 'lso' => 0, 'auction' => 1, 'finance' => 0], $lot1->map->count->all());
-        $this->assertSame(5, $lot1['auction']['number']);
-        $this->assertSame(1, collect($lot1['auction']['subs'])->firstWhere('label', 'Auction date set')['count']);
-        $this->assertSame(['Kenya Power'], collect($lot1['auction']['clients'])->map(fn ($c) => $c['client']->name)->all());
-        $this->assertSame('Allan Sifuna', $lot1['auction']['clients'][0]['supervisor']->name);
-
-        $lot2 = collect($pipeline['lots'][1]['stages'])->keyBy('key');
-        $this->assertSame(6, $lot2['collection']['number']);
-        $this->assertSame(1, $lot2['collection']['count']);
-        $this->assertSame(1, $pipeline['lots'][2]['stages'][0]['count']);
+        // Kenya Power reported at auction and KenGen's "Contract awarded" (Lot 1); Kenya Ports Authority at collection (Lot 2)
+        $this->assertSame(1, $pipeline[1]['contracting']['count']);
+        $this->assertSame(2, $response->viewData('outcomes')['won']);
+        // Kenya Railways was last "Awaiting response" with no lot: Prospecting, waiting on the client
+        $this->assertSame(1, $pipeline[0]['prospecting']['count']);
+        $this->assertSame(1, $response->viewData('waiting')['waiting_client']);
     }
 
     public function test_the_supervisor_and_lot_filters_narrow_the_pipeline(): void
     {
-        $pipeline = $this->get('/lso-execution?key=boss-key&supervisor_id='.$this->kadir->id)->assertOk()->viewData('pipeline');
-        $this->assertSame(2, $pipeline['clients']);
-        $this->assertSame([0, 1, 1], array_column($pipeline['lots'], 'count'));
+        app(PipelineBackfill::class)->run();
 
-        $pipeline = $this->get('/lso-execution?kind=sale')->assertOk()->viewData('pipeline');
-        $this->assertSame([1], array_column($pipeline['lots'], 'lot'));
-        $this->assertSame(2, $pipeline['clients']);
+        $all = $this->get('/sales-dashboard?key=boss-key')->assertOk()->viewData('headline')['open'];
+        $kadir = $this->get('/sales-dashboard?supervisor_id='.$this->kadir->id)->assertOk()->viewData('headline')['open'];
+        $this->assertLessThan($all, $kadir);
+        $this->assertGreaterThan(0, $kadir);
+
+        $lot1 = $this->get('/sales-dashboard?lot=1')->assertOk()->viewData('pipeline');
+        $this->assertSame([1], $lot1->keys()->all());
     }
 }

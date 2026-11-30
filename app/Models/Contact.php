@@ -32,11 +32,11 @@ class Contact extends Model
 
     public function stateCorporation(): BelongsTo
     {
-        return $this->belongsTo(StateCorporation::class);
+        return $this->belongsTo(StateCorporation::class)->withTrashed();
     }
 
     public function governmentEntity(): BelongsTo
     {
-        return $this->belongsTo(GovernmentEntity::class);
+        return $this->belongsTo(GovernmentEntity::class)->withTrashed();
     }
 }

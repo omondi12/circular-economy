@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\LsoPayment;
 use App\Models\User;
@@ -10,8 +11,8 @@ use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /**
- * LSO execution: how much of each order has been collected in confirmed payments, by supervisor and RM, on the
- * boss's dashboard link.
+ * The execution dashboard (was LSO execution): job orders by stage and Execution Manager, and a read-only Finance
+ * panel with how much of each order has been collected in confirmed payments, on the boss's dashboard link.
  */
 class LsoExecutionTest extends TestCase
 {
@@ -53,7 +54,7 @@ class LsoExecutionTest extends TestCase
         $this->get('/lso-execution')->assertRedirect('/login');
 
         $response = $this->get('/lso-execution?key=boss-key')->assertOk()
-            ->assertSee('LSO execution')->assertSee('LSO-1')->assertSee('LSO-3')->assertSee('Stalled')
+            ->assertSee('Execution dashboard')->assertSee('Finance')->assertDontSee('By supervisor')->assertSee('LSO-1')->assertSee('LSO-3')->assertSee('Stalled')
             ->assertSee('Allan Sifuna')->assertSee('Kadir Miriam')->assertSee('KES 3.50M')->assertSee('KES 750,000');
 
         $total = $response->viewData('total');
@@ -63,13 +64,16 @@ class LsoExecutionTest extends TestCase
         $orders = $response->viewData('orders');
         $this->assertSame('LSO-3', $orders->first()['reference']);
         $this->assertSame(25.0, $orders->firstWhere('reference', 'LSO-1')['pct']);
-        $this->assertSame([['Kadir Miriam', 0.0], ['Allan Sifuna', 50.0]], $response->viewData('bySupervisor')->map(fn ($s) => [$s['supervisor']->name, $s['pct']])->all());
+        $response->assertViewMissing('bySupervisor')->assertViewMissing('pipeline');
     }
 
     public function test_filters_narrow_by_issue_date_supervisor_and_lot_and_the_dashboard_links_it(): void
     {
         $this->get('/lso-execution?key=boss-key&from=2026-11-01')->assertOk()->assertSee('LSO-1')->assertDontSee('LSO-3');
-        $this->get('/lso-execution?supervisor_id='.$this->kadir->id)->assertOk()->assertSee('LSO-3')->assertDontSee('LSO-1');
+        $manager = User::factory()->create(['role' => User::ROLE_EXECUTION_MANAGER, 'name' => 'Esther Execution', 'phone_number' => '254700000409']);
+        JobOrder::create(['number' => 'JO-2026-0001', 'lot' => 1, 'stage' => 'received', 'status' => 'in_progress', 'execution_manager_id' => $manager->id, 'stage_changed_at' => now()]);
+        JobOrder::create(['number' => 'JO-2026-0002', 'lot' => 2, 'stage' => 'received', 'status' => 'in_progress', 'stage_changed_at' => now()]);
+        $this->get('/lso-execution?manager_id='.$manager->id)->assertOk()->assertSee('JO-2026-0001')->assertDontSee('JO-2026-0002')->assertSee('Esther Execution');
         $this->get('/lso-execution?kind=disposal')->assertOk()->assertSee('No orders match these filters.');
         $this->get('/')->assertSee(route('lso-execution.index'));
     }

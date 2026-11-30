@@ -19,6 +19,6 @@ class SupervisorCounty extends Model
 
     public function county(): BelongsTo
     {
-        return $this->belongsTo(StateCorporation::class, 'state_corporation_id');
+        return $this->belongsTo(StateCorporation::class, 'state_corporation_id')->withTrashed();
     }
 }

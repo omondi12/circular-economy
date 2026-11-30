@@ -96,8 +96,6 @@
                     </div>
                 </div>
 
-                <x-report-stage-fields :report="$report" />
-
                 <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
                     <label for="next_action" class="bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center">
                         Next Action

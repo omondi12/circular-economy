@@ -5,10 +5,12 @@ namespace App\Services;
 use App\Models\ClientReport;
 use App\Models\Collection;
 use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\Opportunity;
 use App\Models\ServiceOrder;
 use App\Models\StateCorporation;
+use App\Support\ExecutionPipeline;
 use App\Support\SalesPipeline;
 use Illuminate\Support\Collection as Items;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  * 3. LSOs: linked to their client's Lot 1 opportunity, which is then Won.
  * 4. Service orders: linked through their collections when those name one client (Lot 2, Won); otherwise left for
  *    the matching queue.
+ * 5. Legacy job orders: every existing LSO and service order, and every client already reported at an execution
+ *    stage, gets a job order in execution (flagged legacy) so execution starts from the real orders; their
+ *    collections move onto it.
  */
 class PipelineBackfill
 {
@@ -42,7 +47,7 @@ class PipelineBackfill
     }
 
     /**
-     * @return array{from_reports: int, without_reports: int, lsos_linked: int, lsos_unmatched: int, service_orders_linked: int, service_orders_unmatched: int}
+     * @return array{from_reports: int, without_reports: int, lsos_linked: int, lsos_unmatched: int, service_orders_linked: int, service_orders_unmatched: int, legacy_job_orders: int}
      */
     public function run(): array
     {
@@ -51,6 +56,7 @@ class PipelineBackfill
             'without_reports' => $this->withoutReports(),
             ...$this->linkLsos(),
             ...$this->linkServiceOrders(),
+            'legacy_job_orders' => $this->legacyJobOrders(),
         ]);
     }
 
@@ -241,6 +247,58 @@ class PipelineBackfill
         );
 
         return $opportunity;
+    }
+
+    private function legacyJobOrders(): int
+    {
+        $created = 0;
+        $make = function (array $fields, ?Opportunity $opportunity) use (&$created) {
+            $client = $opportunity?->client();
+            $jobOrder = JobOrder::create([
+                'number' => JobOrder::nextNumber(),
+                'opportunity_id' => $opportunity?->id,
+                'state_corporation_id' => $opportunity?->state_corporation_id,
+                'government_entity_id' => $opportunity?->government_entity_id,
+                'legacy' => true,
+                'stage_changed_at' => now(),
+                ...$fields,
+            ]);
+            $jobOrder->history()->create(['to_stage' => $jobOrder->stage, 'to_status' => $jobOrder->status, 'note' => 'Migrated from the order already recorded'.($client ? ' for '.$client->name : ''), 'created_at' => now()]);
+            Collection::where(fn ($q) => $q->when($jobOrder->lso_id, fn ($w) => $w->orWhere('lso_id', $jobOrder->lso_id))->when($jobOrder->service_order_id, fn ($w) => $w->orWhere('service_order_id', $jobOrder->service_order_id)))
+                ->when(! $jobOrder->lso_id && ! $jobOrder->service_order_id, fn ($q) => $q->whereRaw('1 = 0'))
+                ->whereNull('job_order_id')->update(['job_order_id' => $jobOrder->id]);
+            $created++;
+        };
+
+        foreach (Lso::whereNotIn('id', JobOrder::whereNotNull('lso_id')->select('lso_id'))->with('opportunity')->get() as $lso) {
+            $done = $lso->status === Lso::STATUS_FULLY_PAID;
+            $make([
+                'lot' => 1, 'rm_id' => $lso->user_id, 'lso_id' => $lso->id, 'reference' => $lso->reference_number, 'reference_date' => $lso->issue_date,
+                'value_minor' => (int) $lso->original_amount_minor, 'items' => $lso->description,
+                'stage' => $done ? ExecutionPipeline::FINANCE_HANDOFF : ($lso->original_amount_minor > 0 ? ExecutionPipeline::AUCTION : ExecutionPipeline::LSO_REGISTERED),
+                'status' => match ($lso->status) {
+                    Lso::STATUS_FULLY_PAID => 'completed', Lso::STATUS_CANCELLED => 'cancelled', default => 'in_progress'
+                },
+                'completed_at' => $done ? now() : null,
+            ], $lso->opportunity);
+        }
+
+        foreach (ServiceOrder::whereNotIn('id', JobOrder::whereNotNull('service_order_id')->select('service_order_id'))->with('opportunity')->get() as $order) {
+            $hasCollections = Collection::where('service_order_id', $order->id)->exists();
+            $make([
+                'lot' => 2, 'rm_id' => $order->user_id, 'service_order_id' => $order->id, 'reference' => $order->reference_number, 'reference_date' => $order->order_date,
+                'value_minor' => (int) $order->amount_minor, 'stage' => $hasCollections ? ExecutionPipeline::COLLECTION : ExecutionPipeline::LSO_REGISTERED, 'status' => 'in_progress',
+            ], $order->opportunity);
+        }
+
+        $withJobOrder = JobOrder::whereNotNull('opportunity_id')->pluck('opportunity_id');
+        foreach (Opportunity::whereNotNull('legacy_execution_stage')->where('lot', '>', 0)->whereNotIn('id', $withJobOrder)->get() as $opportunity) {
+            $stage = ExecutionPipeline::FROM_LEGACY[$opportunity->legacy_execution_stage] ?? ExecutionPipeline::RECEIVED;
+            $stage = array_key_exists($stage, ExecutionPipeline::STAGES[$opportunity->lot]) ? $stage : ExecutionPipeline::RECEIVED;
+            $make(['lot' => $opportunity->lot, 'rm_id' => $opportunity->ownerRmId(), 'stage' => $stage, 'status' => 'in_progress', 'reference' => 'Legacy: '.$opportunity->legacy_stage], $opportunity);
+        }
+
+        return $created;
     }
 
     private function newOpportunity(StateCorporation|GovernmentEntity $client, int $lot): Opportunity

@@ -476,6 +476,9 @@ class User extends Authenticatable
     {
         return match (true) {
             $this->isRm() => [
+                ['label' => 'My Day', 'route' => 'pipeline.my-day', 'pattern' => 'pipeline.my-day'],
+                ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'My Clients', 'route' => 'rm.clients.index', 'pattern' => 'rm.clients.*'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
@@ -484,6 +487,10 @@ class User extends Authenticatable
             // (2026-10-26), same as an RM, so they need the same
             // self-service entry point to log a report against it.
             $this->isSupervisor() => [
+                ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Review', 'route' => 'pipeline.review', 'pattern' => 'pipeline.review'],
+                ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
+                ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
                 ['label' => 'My Clients', 'route' => 'supervisor.clients.index', 'pattern' => 'supervisor.clients.*'],
                 ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
                 ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
@@ -495,7 +502,20 @@ class User extends Authenticatable
                 ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
+            $this->isHeadOfSales() => [
+                ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Review', 'route' => 'pipeline.review', 'pattern' => 'pipeline.review'],
+                ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
+                ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
+                ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
+                ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
+                ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
+                ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
+                ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
+            ],
             $this->isManagementStaff() => [
+                ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
+                ['label' => 'Execution Dashboard', 'route' => 'lso-execution.index', 'pattern' => 'lso-execution.index'],
                 ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
                 ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
                 ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],
@@ -507,6 +527,10 @@ class User extends Authenticatable
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
             $this->isOfficeAdmin() || $this->isAdmin() => [
+                ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
+                ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
+                ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
                 ['label' => 'Requisitions', 'route' => 'admin.requisitions.index', 'pattern' => 'admin.requisitions.*'],
                 ['label' => 'Orders', 'route' => 'orders.index', 'pattern' => 'orders.*'],
                 ['label' => 'LSOs', 'route' => 'admin.lsos.index', 'pattern' => 'admin.lsos.*'],

@@ -1,0 +1,61 @@
+@use('App\Models\SalesRequest')
+@use('App\Support\SalesPipeline')
+<x-layout :title="\App\Models\SalesRequest::TYPES[$r->type]">
+    @php
+        $labels = ['lot' => 'Lot', 'reference' => 'Reference', 'reference_date' => 'Reference date', 'start_date' => 'Start date', 'items' => 'Items', 'quantity' => 'Quantity', 'unit' => 'Unit', 'frequency' => 'Frequency', 'planned_collections' => 'Planned collections', 'location' => 'Location', 'site_contact' => 'Site contact', 'value' => 'Value (KES)', 'pricing_basis' => 'Pricing basis', 'payment_terms' => 'Payment terms', 'hazardous' => 'Hazardous', 'special_requirements' => 'Special requirements', 'reason_label' => 'Closing type', 'reason' => 'Reason', 'competitor' => 'Competitor', 'revisit_date' => 'Revisit date', 'rm_comments' => 'RM comments'];
+    @endphp
+    <x-page-header :title="SalesRequest::TYPES[$r->type].' · '.$client?->name" :subtitle="SalesRequest::STATUSES[$r->status].' · version '.$r->version.' · from '.$r->submitter?->name" :back="route('approvals.index')" back-label="Back to approvals" />
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <section class="bg-panel border border-border rounded-xl p-5 shadow-sm min-w-0 lg:col-span-2">
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                @foreach ($labels as $key => $label)
+                    @continue(! array_key_exists($key, $r->data) || $r->data[$key] === null || $r->data[$key] === '')
+                    <div @class(['sm:col-span-2' => in_array($key, ['items', 'reason', 'rm_comments', 'special_requirements'], true)])>
+                        <dt class="text-ink-faint">{{ $label }}</dt>
+                        <dd class="whitespace-pre-line">{{ match ($key) { 'lot' => SalesPipeline::LOTS[$r->data['lot']] ?? $r->data['lot'], 'hazardous' => $r->data['hazardous'] ? 'Yes' : 'No', 'value' => number_format((float) $r->data['value'], 2), default => $r->data[$key] } }}</dd>
+                    </div>
+                @endforeach
+                @if (! empty($r->data['attachment_path']))<div><dt class="text-ink-faint">Attachment</dt><dd><a href="{{ route('approvals.attachment', $r) }}" class="text-brand-700 hover:underline">{{ $r->data['attachment_name'] ?? 'Open' }}</a></dd></div>@endif
+            </dl>
+            @if ($r->opportunity)<p class="mt-4 text-sm"><a href="{{ route('pipeline.show', $r->opportunity) }}" class="text-brand-700 hover:underline">Open the opportunity</a></p>@endif
+            @if ($r->jobOrder)<p class="mt-1 text-sm">Job order <a href="{{ route('execution.show', $r->jobOrder) }}" class="text-brand-700 hover:underline">{{ $r->jobOrder->number }}</a> is in execution.</p>@endif
+
+            @if ($isSubmitter && $r->status === 'returned' && $r->opportunity)
+                <form method="POST" action="{{ route('approvals.resubmit', $r) }}" enctype="multipart/form-data" class="mt-6 border-t border-border pt-4">
+                    @csrf @method('PUT')
+                    <h2 class="mb-3 font-medium text-ink">Correct and send again</h2>
+                    @include('approvals._form', ['type' => $r->type, 'opportunity' => $r->opportunity, 'data' => $r->data])
+                    <div class="mt-4 flex justify-end"><button class="btn btn-primary">Send again</button></div>
+                </form>
+            @endif
+        </section>
+
+        <aside class="flex flex-col gap-4">
+            @if ($canAct)
+                <form method="POST" action="{{ route('approvals.act', $r) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-col gap-3">
+                    @csrf
+                    <h2 class="font-medium text-ink">Your decision ({{ $r->status === 'submitted' ? 'supervisor' : 'Head of Sales' }})</h2>
+                    <textarea name="comment" rows="3" class="field-control" placeholder="Comment (required to return or reject)" aria-label="Comment"></textarea>
+                    <div class="flex flex-wrap gap-2">
+                        <button name="action" value="approve" class="btn btn-primary">Approve</button>
+                        <button name="action" value="return" class="btn btn-secondary">Return</button>
+                        <button name="action" value="reject" class="btn btn-secondary">Reject</button>
+                    </div>
+                </form>
+            @endif
+            @if ($isSubmitter && in_array($r->status, ['submitted', 'supervisor_approved', 'returned'], true))
+                <form method="POST" action="{{ route('approvals.withdraw', $r) }}">@csrf<button class="btn btn-secondary">Withdraw</button></form>
+            @endif
+            <section class="bg-panel border border-border rounded-xl p-5 shadow-sm">
+                <h2 class="font-medium text-ink">Approval trail</h2>
+                <ol class="mt-3 divide-y divide-border text-sm">
+                    @foreach ($r->steps as $step)
+                        <li class="py-2"><span class="font-medium">{{ ucfirst($step->action) }}</span> · {{ str_replace('_', ' ', $step->level) }} · {{ $step->user?->name }} <span class="block text-xs text-ink-faint">{{ $step->created_at?->format('d M Y H:i') }} · v{{ $step->version }}</span>@if ($step->comment)<span class="block text-ink-muted">{{ $step->comment }}</span>@endif</li>
+                    @endforeach
+                </ol>
+                @if ($r->isOverdue())<p class="mt-2 text-xs font-medium text-red-700">Waiting longer than {{ SalesRequest::SLA_WORKING_DAYS }} working days.</p>@endif
+            </section>
+        </aside>
+    </div>
+</x-layout>

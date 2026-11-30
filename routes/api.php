@@ -22,3 +22,8 @@ Route::prefix('agent360/v1')->middleware([EnsureAgent360Key::class, 'throttle:60
     Route::post('agents/{id}/activate', [Agent360Controller::class, 'activate'])->whereNumber('id')->name('agents.activate');
     Route::post('clients/{id}/agent', [Agent360Controller::class, 'assignClient'])->where('id', '(sc|ge)-\d+')->name('clients.agent');
 });
+
+// Feed v2 (2026-11-30): the sales pipeline, approvals and job orders. v1 above stays as it is.
+Route::prefix('agent360/v2')->middleware([EnsureAgent360Key::class, 'throttle:60,1'])->name('api.agent360.v2.')->group(function () {
+    Route::get('records', [Agent360Controller::class, 'recordsV2'])->name('records');
+});
