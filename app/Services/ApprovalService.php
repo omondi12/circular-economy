@@ -226,6 +226,8 @@ class ApprovalService
             'rm_id' => $request->submitted_by,
             'stage' => ExecutionPipeline::RECEIVED,
             'status' => 'in_progress',
+            // Proposed automatically; the Head of Operations accepts it (or picks someone else) before work starts
+            'execution_manager_id' => JobOrder::proposeManager()?->id,
             'items' => $data['items'] ?? null,
             'hazardous' => (bool) ($data['hazardous'] ?? false),
             'quantity' => $data['quantity'] ?? null,
@@ -245,7 +247,7 @@ class ApprovalService
         ]);
         $jobOrder->history()->create([
             'to_stage' => ExecutionPipeline::RECEIVED, 'to_status' => 'in_progress', 'user_id' => $approver->id,
-            'note' => 'Job order approved by '.$approver->name.' for '.$client?->name, 'created_at' => now(),
+            'note' => 'Job order approved by '.$approver->name.' for '.$client?->name.'. With the Head of Operations to accept'.($jobOrder->executionManager ? '; proposed: '.$jobOrder->executionManager->name : '').'.', 'created_at' => now(),
         ]);
         AuditLog::record('job_order.created', $jobOrder, ['number' => $jobOrder->number, 'client' => $client?->name, 'lot' => $jobOrder->lot]);
 

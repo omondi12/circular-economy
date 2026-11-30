@@ -128,13 +128,13 @@ class ApprovalController extends Controller
         return redirect()->route('approvals.show', $salesRequest)->with('status', 'Withdrawn.');
     }
 
-    public function attachment(Request $request, SalesRequest $salesRequest): StreamedResponse
+    public function attachment(Request $request, SalesRequest $salesRequest, int $index = 0): StreamedResponse
     {
-        abort_unless($this->approvals->visibleTo($request->user())->whereKey($salesRequest->id)->exists() || $request->user()->isHeadOfOperations() || $request->user()->isExecutionManager(), 403);
-        $path = $salesRequest->data['attachment_path'] ?? null;
-        abort_unless($path && Storage::disk('local')->exists($path), 404);
+        abort_unless($this->approvals->visibleTo($request->user())->whereKey($salesRequest->id)->exists() || $request->user()->isHeadOfOperations() || $request->user()->isExecutionManager() || $this->approvals->canAct($request->user(), $salesRequest), 403);
+        $file = ($salesRequest->data['attachments'] ?? [])[$index] ?? (isset($salesRequest->data['attachment_path']) && $index === 0 ? ['path' => $salesRequest->data['attachment_path'], 'name' => $salesRequest->data['attachment_name'] ?? 'attachment'] : null);
+        abort_unless($file && Storage::disk('local')->exists($file['path']), 404);
 
-        return Storage::disk('local')->response($path, $salesRequest->data['attachment_name'] ?? 'attachment');
+        return Storage::disk('local')->response($file['path'], $file['name']);
     }
 
     /**
@@ -149,8 +149,8 @@ class ApprovalController extends Controller
         $user = $request->user();
         abort_unless($user->isAdmin() || $opportunity->ownerRmId() === $user->id, 403, 'Only the client\'s RM sends this form.');
 
-        if ($type === 'job_order' && ($opportunity->stage !== SalesPipeline::CLOSING || ! $opportunity->isOpen())) {
-            throw ValidationException::withMessages(['type' => 'The Job Order Form opens when the opportunity is at Closing.']);
+        if ($type === 'job_order' && ! $opportunity->isOpen()) {
+            throw ValidationException::withMessages(['type' => 'This opportunity is already closed.']);
         }
         if ($type === 'closing' && ! $opportunity->isOpen()) {
             throw ValidationException::withMessages(['type' => 'This opportunity is already closed.']);
@@ -199,10 +199,11 @@ class ApprovalController extends Controller
                 'rm_comments' => ['nullable', 'string', 'max:2000'],
             ],
         };
-        $rules['attachment'] = ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,xls,xlsx,csv,doc,docx'];
+        $rules['attachments'] = ['nullable', 'array', 'max:10'];
+        $rules['attachments.*'] = ['file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,xls,xlsx,csv,doc,docx'];
 
         $data = $request->validate($rules);
-        unset($data['attachment']);
+        unset($data['attachments']);
 
         if ($type === 'job_order') {
             $data['lot'] = (int) ($opportunity->lot ?: $data['lot']);
@@ -217,14 +218,10 @@ class ApprovalController extends Controller
             $data['reason_label'] = SalesPipeline::CLOSING_TYPES[$data['closing_type']]['label'];
         }
 
-        if ($request->hasFile('attachment')) {
-            $file = $request->file('attachment');
-            $data['attachment_path'] = $file->store('request-attachments', 'local');
-            $data['attachment_name'] = $file->getClientOriginalName();
-        } elseif (isset($previous['attachment_path'])) {
-            $data['attachment_path'] = $previous['attachment_path'];
-            $data['attachment_name'] = $previous['attachment_name'] ?? null;
-        }
+        // Attachments (the LSO, award letter, contract, item lists…): new files join the ones already sent
+        $data['attachments'] = collect($previous['attachments'] ?? [])
+            ->concat(collect($request->file('attachments', []))->map(fn ($file) => ['path' => $file->store('request-attachments', 'local'), 'name' => $file->getClientOriginalName()]))
+            ->values()->all();
 
         return $data;
     }

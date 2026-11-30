@@ -36,7 +36,7 @@ class ExecutionDashboard
             'totals' => [
                 'count' => $jobOrders->count(),
                 'new' => $open->where('stage', ExecutionPipeline::RECEIVED)->count(),
-                'unassigned' => $open->whereNull('execution_manager_id')->count(),
+                'unassigned' => $open->whereNull('accepted_at')->count(),
                 'in_progress' => $jobOrders->where('status', 'in_progress')->count(),
                 'on_hold' => $jobOrders->where('status', 'on_hold')->count(),
                 'completed' => $jobOrders->where('status', 'completed')->count(),

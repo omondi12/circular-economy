@@ -16,7 +16,11 @@
                         <dd class="whitespace-pre-line">{{ match ($key) { 'lot' => SalesPipeline::LOTS[$r->data['lot']] ?? $r->data['lot'], 'hazardous' => $r->data['hazardous'] ? 'Yes' : 'No', 'value' => number_format((float) $r->data['value'], 2), default => $r->data[$key] } }}</dd>
                     </div>
                 @endforeach
-                @if (! empty($r->data['attachment_path']))<div><dt class="text-ink-faint">Attachment</dt><dd><a href="{{ route('approvals.attachment', $r) }}" class="text-brand-700 hover:underline">{{ $r->data['attachment_name'] ?? 'Open' }}</a></dd></div>@endif
+                @if (! empty($r->data['attachments']) || ! empty($r->data['attachment_path']))
+                    <div class="sm:col-span-2"><dt class="text-ink-faint">Attachments</dt><dd class="flex flex-wrap gap-3">
+                        @forelse ($r->data['attachments'] ?? [] as $i => $file)<a href="{{ route('approvals.attachment', [$r, $i]) }}" class="text-brand-700 hover:underline">{{ $file['name'] }}</a>@empty<a href="{{ route('approvals.attachment', $r) }}" class="text-brand-700 hover:underline">{{ $r->data['attachment_name'] ?? 'Open' }}</a>@endforelse
+                    </dd></div>
+                @endif
             </dl>
             @if ($r->opportunity)<p class="mt-4 text-sm"><a href="{{ route('pipeline.show', $r->opportunity) }}" class="text-brand-700 hover:underline">Open the opportunity</a></p>@endif
             @if ($r->jobOrder)<p class="mt-1 text-sm">Job order <a href="{{ route('execution.show', $r->jobOrder) }}" class="text-brand-700 hover:underline">{{ $r->jobOrder->number }}</a> is in execution.</p>@endif

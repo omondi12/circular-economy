@@ -20,7 +20,7 @@ class JobOrder extends Model
         'execution_manager_id', 'stage', 'status', 'items', 'hazardous', 'quantity', 'unit', 'frequency', 'location',
         'site_contact', 'value_minor', 'pricing_basis', 'payment_terms', 'reference', 'reference_date', 'start_date',
         'special_requirements', 'planned_collections', 'lso_id', 'service_order_id', 'status_reason', 'legacy',
-        'assigned_at', 'stage_changed_at', 'completed_at',
+        'assigned_at', 'accepted_at', 'accepted_by', 'stage_changed_at', 'completed_at',
     ];
 
     protected function casts(): array
@@ -28,7 +28,7 @@ class JobOrder extends Model
         return [
             'lot' => 'integer', 'run' => 'integer', 'items' => 'array', 'hazardous' => 'boolean', 'quantity' => 'decimal:2', 'value_minor' => 'integer',
             'reference_date' => 'date', 'start_date' => 'date', 'planned_collections' => 'integer', 'legacy' => 'boolean',
-            'assigned_at' => 'datetime', 'stage_changed_at' => 'datetime', 'completed_at' => 'datetime',
+            'assigned_at' => 'datetime', 'accepted_at' => 'datetime', 'stage_changed_at' => 'datetime', 'completed_at' => 'datetime',
         ];
     }
 
@@ -118,6 +118,21 @@ class JobOrder extends Model
         $done = $this->status === 'completed' ? $total : ExecutionPipeline::number($this->lot, $this->stage) - 1;
 
         return ['done' => $done, 'total' => $total, 'pct' => $total > 0 ? (int) round($done / $total * 100) : 0];
+    }
+
+    public function isAccepted(): bool
+    {
+        return $this->accepted_at !== null;
+    }
+
+    /**
+     * The active Execution Manager with the fewest open job orders: who an approved job order is proposed to.
+     */
+    public static function proposeManager(): ?User
+    {
+        return User::where('role', User::ROLE_EXECUTION_MANAGER)->where('is_active', true)
+            ->withCount(['executionJobOrders as open_count' => fn ($q) => $q->whereIn('status', ['in_progress', 'on_hold'])])
+            ->orderBy('open_count')->orderBy('id')->first();
     }
 
     public function isOpen(): bool

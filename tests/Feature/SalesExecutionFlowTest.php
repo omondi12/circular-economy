@@ -245,7 +245,9 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
         $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
         $job = JobOrder::sole();
-        $job->update(['execution_manager_id' => $this->manager->id]);
+        $this->assertSame($this->manager->id, $job->execution_manager_id); // proposed automatically
+        $this->actingAs($this->manager)->get(route('execution.index'))->assertDontSee($job->number); // not accepted yet
+        $this->actingAs($this->headOfOps)->post(route('execution.accept', $job))->assertSessionHasNoErrors();
 
         foreach (range(1, 5) as $i) {
             $this->actingAs($this->manager)->post(route('execution.collections.store', $job), [
@@ -312,7 +314,7 @@ class SalesExecutionFlowTest extends TestCase
 
     public function test_a_recurring_job_order_starts_its_next_run_when_one_is_complete(): void
     {
-        $job = JobOrder::create(['number' => 'JO-2026-0042', 'lot' => 2, 'stage' => 'collection_report', 'status' => 'in_progress', 'frequency' => 'Monthly', 'execution_manager_id' => $this->manager->id, 'rm_id' => $this->rm->id, 'stage_changed_at' => now()]);
+        $job = JobOrder::create(['number' => 'JO-2026-0042', 'lot' => 2, 'stage' => 'collection_report', 'status' => 'in_progress', 'frequency' => 'Monthly', 'execution_manager_id' => $this->manager->id, 'accepted_at' => now(), 'rm_id' => $this->rm->id, 'stage_changed_at' => now()]);
 
         $this->actingAs($this->manager)->post(route('execution.next-run', $job))->assertSessionHasErrors('run');
         $job->update(['stage' => 'finance_handoff', 'status' => 'completed']);
@@ -346,5 +348,41 @@ class SalesExecutionFlowTest extends TestCase
 
         $this->get('/sales-dashboard?key=boss-key')->assertOk()->assertSee('Client qualified');
         $this->actingAs($this->headOfSales)->get(route('pipeline.index', ['flag' => 'qualified', 'view' => 'list']))->assertOk()->assertSee('Kenya Power');
+    }
+
+    public function test_an_rm_opens_the_job_order_form_for_any_client_with_attachments_and_the_head_of_operations_accepts_it(): void
+    {
+        $other = User::factory()->create(['role' => User::ROLE_EXECUTION_MANAGER, 'name' => 'Joy Gathoni', 'phone_number' => '254700001998']);
+        JobOrder::create(['number' => 'JO-2026-0100', 'lot' => 1, 'stage' => 'assessment', 'status' => 'in_progress', 'execution_manager_id' => $this->manager->id, 'accepted_at' => now(), 'stage_changed_at' => now()]);
+
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertOk()->assertSee('Kenya Power')->assertSee('Open the Job Order Form');
+        $this->actingAs($this->otherRm)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 2])->assertForbidden();
+        $this->actingAs($this->rm)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 2])->assertRedirect();
+        $o = $this->client->opportunities()->sole();
+        $this->assertSame([2, SalesPipeline::PROSPECTING], [$o->lot, $o->stage]); // no need to reach Closing first
+
+        $this->actingAs($this->rm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertOk()->assertSee('Allan Sifuna')->assertSee('name="attachments[]"', false);
+        $this->actingAs($this->rm)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'Transformer oil and e-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
+            'value' => 500_000, 'reference' => 'KPLC/SO/9', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed',
+            'attachments' => [UploadedFile::fake()->create('order.pdf', 10), UploadedFile::fake()->create('items.xlsx', 10)],
+        ])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->assertSame(['order.pdf', 'items.xlsx'], array_column($request->data['attachments'], 'name'));
+        $this->actingAs($this->supervisor)->get(route('approvals.attachment', [$request, 1]))->assertOk();
+
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+
+        // Proposed to the Execution Manager with fewer open job orders; the Head of Operations accepts or changes it
+        $job = JobOrder::where('sales_request_id', $request->id)->sole();
+        $this->assertSame([$other->id, null], [$job->execution_manager_id, $job->accepted_at]);
+        $this->actingAs($other)->get(route('execution.index'))->assertOk()->assertDontSee($job->number);
+        $this->actingAs($this->headOfOps)->get(route('execution.index'))->assertOk()->assertSee('Waiting for you to accept')->assertSee($job->number);
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('Waiting for the Head of Operations');
+        $this->actingAs($this->headOfOps)->post(route('execution.accept', $job), ['execution_manager_id' => $this->manager->id])->assertSessionHasNoErrors();
+        $job->refresh();
+        $this->assertSame([$this->manager->id, $this->headOfOps->id], [$job->execution_manager_id, $job->accepted_by]);
+        $this->actingAs($this->manager)->get(route('execution.index'))->assertOk()->assertSee($job->number);
     }
 }

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ClientReport;
 use App\Models\Collection as WasteCollection;
 use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\LsoPayment;
 use App\Models\StateCorporation;
@@ -23,7 +24,7 @@ use InvalidArgumentException;
  */
 class Agent360Records
 {
-    public const TYPES = ['reports', 'lsos', 'payments', 'collections', 'clients', 'orders', 'supervisors'];
+    public const TYPES = ['reports', 'lsos', 'payments', 'collections', 'clients', 'orders', 'supervisors', 'job_orders'];
 
     /**
      * @return list<array<string, mixed>>
@@ -39,6 +40,7 @@ class Agent360Records
             'collections' => $this->collections(),
             'clients' => $this->clients(),
             'orders' => $this->orders(),
+            'job_orders' => $this->jobOrders(),
             'supervisors' => $this->supervisors(),
             default => throw new InvalidArgumentException("Unknown record type [{$type}]."),
         };
@@ -132,6 +134,42 @@ class Agent360Records
                 $this->field('description', $o['kind'] === OrderBook::SALE ? 'Description' : 'Notes', $o['description']),
             ],
         ))->values()->all();
+    }
+
+    /**
+     * Job orders (2026-11-30, the boss: job orders matter more than LSOs on the dashboards): every job order approved
+     * by the Head of Sales, under the RM who sent it, with the client's category (its type) and where it is in
+     * execution. Ids are "jo-…"; client_id is the clients record ("sc-…" or "ge-…").
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function jobOrders(): array
+    {
+        $levels = [GovernmentEntity::LEVEL_MINISTRY => 'Ministry', GovernmentEntity::LEVEL_STATE_DEPARTMENT => 'State department', GovernmentEntity::LEVEL_INSTITUTION => 'Institution'];
+
+        return JobOrder::query()->with(['stateCorporation', 'governmentEntity', 'executionManager'])->orderBy('id')->get()->map(function (JobOrder $j) use ($levels) {
+            $client = $j->client();
+            $category = $client instanceof StateCorporation ? ($client->classification ?: 'State corporation') : ($levels[$client?->level] ?? 'Government body');
+
+            return $this->record(
+                id: 'jo-'.$j->id,
+                agentId: $j->rm_id,
+                date: $j->created_at?->toDateString(),
+                title: $client?->name ?? $j->number,
+                status: $j->status,
+                amount: self::kes((int) $j->value_minor),
+                county: $client instanceof StateCorporation ? self::countyOf($client) : null,
+                fields: [
+                    $this->field('number', 'Job order', $j->number),
+                    $this->field('client_id', 'Client id', $j->state_corporation_id ? 'sc-'.$j->state_corporation_id : ($j->government_entity_id ? 'ge-'.$j->government_entity_id : null)),
+                    $this->field('category', 'Category', $category),
+                    $this->field('lot', 'Lot', $j->lot === 1 ? 'Lot 1 · Sale of disposal items' : 'Lot 2 · Disposal services'),
+                    $this->field('stage', 'Execution stage', $j->stageLabel()),
+                    $this->field('execution_manager', 'Execution Manager', $j->executionManager?->name ?? ($j->isAccepted() ? null : 'Waiting for the Head of Operations')),
+                    $this->field('value', 'Value', self::kes((int) $j->value_minor), 'money'),
+                ],
+            );
+        })->values()->all();
     }
 
     /**

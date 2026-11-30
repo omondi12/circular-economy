@@ -98,9 +98,9 @@ class AdminController extends Controller
                 : User::where('role', User::ROLE_RM)->count(),
             'supervisorCount' => User::where('role', User::ROLE_SUPERVISOR)->count(),
             'assignedClientCount' => $isSupervisor
-                ? StateCorporation::assignedToRm($rmIds->all())->count()
-                : StateCorporation::effectivelyAssigned()->count(),
-            'unassignedClientCount' => StateCorporation::effectivelyUnassigned()->count(),
+                ? StateCorporation::assignedToRm($rmIds->all())->count() + GovernmentEntity::whereIn('assigned_rm_id', $rmIds->all())->count()
+                : StateCorporation::effectivelyAssigned()->count() + GovernmentEntity::whereNotNull('assigned_rm_id')->count(),
+            'unassignedClientCount' => StateCorporation::effectivelyUnassigned()->count() + GovernmentEntity::whereNull('assigned_rm_id')->count(),
             'submissionCount' => Collection::count(),
             // Reports are no longer team-scoped (2026-09-08 - any
             // supervisor can view/log a report for any client) - "My

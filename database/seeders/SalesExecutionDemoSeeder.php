@@ -67,7 +67,7 @@ class SalesExecutionDemoSeeder extends Seeder
             $opportunity->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => SalesPipeline::WON], 'system', 'Demo data');
             JobOrder::firstOrCreate(['number' => 'JO-DEMO-000'.($n + 1)], [
                 'opportunity_id' => $opportunity->id, 'state_corporation_id' => $client->id, 'lot' => $lot, 'rm_id' => $rms[$n]->id,
-                'execution_manager_id' => $managers[$n]->id, 'assigned_at' => now()->subDays(5), 'stage' => $lot === 1 ? 'assessment' : ExecutionPipeline::COLLECTION,
+                'execution_manager_id' => $managers[$n]->id, 'assigned_at' => now()->subDays(5), 'accepted_at' => now()->subDays(5), 'stage' => $lot === 1 ? 'assessment' : ExecutionPipeline::COLLECTION,
                 'status' => 'in_progress', 'items' => 'Demo items', 'location' => 'Nairobi', 'site_contact' => 'Demo contact', 'reference' => 'DEMO-'.$lot,
                 'reference_date' => today()->subDays(10), 'value_minor' => $lot === 2 ? 3_864_000_00 : 0, 'planned_collections' => $lot === 2 ? 6 : null,
                 'stage_changed_at' => now()->subDays($lot === 1 ? 20 : 2),

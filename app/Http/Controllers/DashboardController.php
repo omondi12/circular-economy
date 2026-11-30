@@ -44,6 +44,9 @@ class DashboardController extends Controller
         $ministryTotal = GovernmentEntity::ministries()->count();
 
         $stateCorpTotal = StateCorporation::count();
+        // Every client (2026-11-30, the boss): ministries, state departments and institutions count too, as in Agent 360
+        $governmentBodyTotal = GovernmentEntity::count();
+        $governmentBodyAssigned = GovernmentEntity::whereNotNull('assigned_rm_id')->count();
         $stateCorpPhase1 = StateCorporation::phaseOne()->count();
         $stateCorpPhase2 = StateCorporation::phaseTwo()->count();
         $assignedClientCount = StateCorporation::effectivelyAssigned()->count();
@@ -81,6 +84,8 @@ class DashboardController extends Controller
             'ministryParticipating' => $ministryParticipating,
             'ministryTotal' => $ministryTotal,
             'stateCorpTotal' => $stateCorpTotal,
+            'governmentBodyTotal' => $governmentBodyTotal,
+            'governmentBodyAssigned' => $governmentBodyAssigned,
             'stateCorpPhase1' => $stateCorpPhase1,
             'stateCorpPhase2' => $stateCorpPhase2,
             'assignedClientCount' => $assignedClientCount,

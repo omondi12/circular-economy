@@ -34,8 +34,8 @@
         />
         <x-stat-tile
             label="Clients" icon="building" tone="violet"
-            :value="number_format($stateCorpTotal)"
-            :hint="'Assigned: '.number_format($assignedClientCount).' ('.number_format($assignedWithContactCount).' with contact, '.number_format($assignedWithoutContactCount).' without) - Unassigned: '.number_format($unassignedClientCount)"
+            :value="number_format($stateCorpTotal + $governmentBodyTotal)"
+            :hint="number_format($stateCorpTotal).' client organisations and '.number_format($governmentBodyTotal).' ministries, state departments and institutions. Assigned: '.number_format($assignedClientCount + $governmentBodyAssigned).' - Unassigned: '.number_format($unassignedClientCount + $governmentBodyTotal - $governmentBodyAssigned)"
             :href="route('state-corporations.index')"
         />
         <x-stat-tile

@@ -86,9 +86,9 @@ class Agent360Service
             ];
 
             return [(string) $id => [
-                // Their clients: the client list (state corporations, counties, universities …). The ministries, state
-                // departments and institutions they cover are in the breakdown but are not clients (2026-11-05)
-                'clients' => (int) ($corporations[$id] ?? 0),
+                // Their clients: state corporations and (2026-11-30, the boss: every client) the ministries, state
+                // departments and institutions assigned to them; the breakdown tells them apart
+                'clients' => (int) ($corporations[$id] ?? 0) + (int) $levels->sum(),
                 'breakdown' => $breakdown,
                 'activity' => [
                     ['key' => 'reports', 'label' => 'Client reports', 'value' => (int) ($reports[$id] ?? 0), 'format' => 'count'],

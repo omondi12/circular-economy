@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\ClientReport;
 use App\Models\GovernmentEntity;
+use App\Models\JobOrder;
 use App\Models\StateCorporation;
 use App\Models\SupervisorCounty;
 use App\Models\User;
@@ -76,8 +77,8 @@ class Agent360ApiTest extends TestCase
         $figures = $all[$rm->id];
         $this->assertSame(1, collect($all[$other->id]['breakdown'])->firstWhere('key', 'state_corporations')['value']);
 
-        // Clients are the client list only: the ministry and state department it covers are in the breakdown
-        $this->assertSame(3, $figures['clients']);
+        // Every client counts (2026-11-30): the 3 state corporations plus the ministry and state department assigned
+        $this->assertSame(5, $figures['clients']);
         $this->assertSame(['state_corporations' => 3, 'ministries' => 1, 'state_departments' => 1, 'institutions' => 0], collect($figures['breakdown'])->pluck('value', 'key')->all());
         $this->assertSame(1, collect($figures['activity'])->firstWhere('key', 'reports')['value']);
         $this->assertSame('0.00', collect($figures['activity'])->firstWhere('key', 'rm_commission')['value']);
@@ -220,5 +221,17 @@ class Agent360ApiTest extends TestCase
         $this->getJson('/api/agent360/v1/users/lookup?email=nobody@wic.test', $this->headers)->assertOk()->assertJson(['data' => null]);
         $this->getJson('/api/agent360/v1/users/lookup?email=nancy', $this->headers)->assertStatus(422);
         $this->getJson('/api/agent360/v1/users/lookup?email=nancy@wic.test', ['Authorization' => 'Bearer wrong'])->assertUnauthorized();
+    }
+
+    public function test_job_orders_are_sent_with_their_rm_client_and_category(): void
+    {
+        $rm = $this->makeRm();
+        $client = StateCorporation::create(['name' => 'Kenyatta University', 'classification' => 'University', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $rm->id]);
+        JobOrder::create(['number' => 'JO-2026-0001', 'state_corporation_id' => $client->id, 'lot' => 2, 'rm_id' => $rm->id, 'stage' => 'received', 'status' => 'in_progress', 'value_minor' => 50_000_000, 'stage_changed_at' => now()]);
+
+        $row = $this->getJson('/api/agent360/v1/agents/records?type=job_orders', $this->headers)->assertOk()->json('data.0');
+        $this->assertSame(['jo-1', (string) $rm->id, 'Kenyatta University', '500000.00'], [$row['id'], $row['agent_id'], $row['title'], $row['amount']]);
+        $fields = collect($row['fields'])->pluck('value', 'key');
+        $this->assertSame(['JO-2026-0001', 'sc-'.$client->id, 'University'], [$fields['number'], $fields['client_id'], $fields['category']]);
     }
 }

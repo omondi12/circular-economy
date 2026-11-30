@@ -133,7 +133,7 @@
             <h2 class="font-medium text-ink">Job order, closing and delete requests</h2>
             @if ($isOwner && $client && ! $client->trashed())
                 <div class="flex flex-wrap gap-2">
-                    @if ($o->isOpen() && $o->stage === SalesPipeline::CLOSING)<a href="{{ route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]) }}" class="btn btn-primary">Job Order Form</a>@endif
+                    @if ($o->isOpen())<a href="{{ route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]) }}" class="btn btn-primary">Job Order Form</a>@endif
                     @if ($o->isOpen())<a href="{{ route('approvals.create', ['type' => 'closing', 'opportunity' => $o->id]) }}" class="btn btn-secondary">Account Closing Form</a>@endif
                     <a href="{{ route('approvals.create', ['type' => 'delete', 'opportunity' => $o->id]) }}" class="btn btn-secondary">Request deletion</a>
                 </div>

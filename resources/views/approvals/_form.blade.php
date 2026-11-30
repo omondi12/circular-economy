@@ -5,6 +5,13 @@
 @endphp
 
 @if ($type === 'job_order')
+    @php $c = $opportunity->client(); $rmUser = $opportunity->ownerRm(); @endphp
+    <dl class="mb-5 grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg bg-brand-50 p-4 text-sm">
+        <div><dt class="text-ink-faint">Account</dt><dd class="font-medium">{{ $c?->name }}</dd></div>
+        <div><dt class="text-ink-faint">Ministry / under</dt><dd>{{ $c instanceof \App\Models\StateCorporation ? $c->ministryDisplay() : ($c?->parent?->name ?? '—') }}</dd></div>
+        <div><dt class="text-ink-faint">RM / supervisor</dt><dd>{{ $rmUser?->name ?? '—' }}<span class="block text-xs text-ink-faint">{{ $rmUser?->supervisor?->name ?? 'No supervisor' }}</span></dd></div>
+        <div><dt class="text-ink-faint">Job order number</dt><dd>Given when the Head of Sales approves</dd></div>
+    </dl>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         @if (! $opportunity->lot)
             <div><label for="lot" class="field-label">Lot *</label><select id="lot" name="lot" required class="field-control"><option value="">Select…</option>@foreach ([1, 2] as $l)<option value="{{ $l }}" @selected((int) $v('lot') === $l)>{{ SalesPipeline::LOTS[$l] }}</option>@endforeach</select></div>
@@ -41,5 +48,5 @@
 
 <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
     <div class="sm:col-span-2"><label for="rm_comments" class="field-label">Your comments {{ $type === 'delete' ? '' : '*' }}</label><textarea id="rm_comments" name="rm_comments" rows="2" @if ($type !== 'delete') required @endif class="field-control">{{ $v('rm_comments') }}</textarea></div>
-    <div><label for="attachment" class="field-label">Attachment (LSO, award letter, contract…)</label><input type="file" id="attachment" name="attachment" class="text-sm py-1.5" accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.csv,.doc,.docx">@if (! empty($data['attachment_name']))<p class="text-xs text-ink-faint">Kept unless replaced: {{ $data['attachment_name'] }}</p>@endif</div>
+    <div class="sm:col-span-2"><label for="attachments" class="field-label">Attachments: LSO, award letter, contract, item list, photos (up to 10 files, 10 MB each)</label><input type="file" id="attachments" name="attachments[]" multiple class="text-sm py-1.5" accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.csv,.doc,.docx">@if (! empty($data['attachments']))<p class="text-xs text-ink-faint">Already attached and kept: {{ collect($data['attachments'])->pluck('name')->join(', ') }}</p>@endif</div>
 </div>

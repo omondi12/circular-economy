@@ -39,7 +39,7 @@ class ExecutionService
         return match (true) {
             $user->isAdmin() || $user->isHeadOfOperations() || $user->isOfficeAdmin() => $query,
             $user->isHeadOfSales() => $query->whereNotNull('opportunity_id'), // the job orders their sales produced, read only
-            $user->isExecutionManager() => $query->where(fn ($q) => $q->where('execution_manager_id', $user->id)->orWhereNull('execution_manager_id')),
+            $user->isExecutionManager() => $query->where('execution_manager_id', $user->id)->whereNotNull('accepted_at'),
             $user->isSupervisor() => $query->whereIn('rm_id', [$user->id, ...$user->rms()->pluck('id')->all()]),
             default => $query->where('rm_id', $user->id),
         };
@@ -50,7 +50,32 @@ class ExecutionService
      */
     public function canUpdate(User $user, JobOrder $jobOrder): bool
     {
+        if (! $jobOrder->isAccepted()) {
+            return false; // the Head of Operations accepts it first
+        }
+
         return $user->isAdmin() || $user->isHeadOfOperations() || ($user->isExecutionManager() && $jobOrder->execution_manager_id === $user->id);
+    }
+
+    /**
+     * The Head of Operations accepts an approved job order and sends it to the proposed Execution Manager, or to
+     * another one (2026-11-30, the boss).
+     */
+    public function accept(JobOrder $jobOrder, User $actor, ?User $manager = null): void
+    {
+        $this->authorize($this->canAssign($actor), 'Only the Head of Operations or an admin accepts job orders.');
+        if ($jobOrder->isAccepted()) {
+            throw ValidationException::withMessages(['execution_manager_id' => 'This job order was already accepted.']);
+        }
+
+        $manager ??= $jobOrder->executionManager ?? JobOrder::proposeManager();
+        if (! $manager || (! $manager->isExecutionManager() && ! $manager->isHeadOfOperations())) {
+            throw ValidationException::withMessages(['execution_manager_id' => 'Choose an Execution Manager.']);
+        }
+
+        $jobOrder->update(['execution_manager_id' => $manager->id, 'assigned_at' => now(), 'accepted_at' => now(), 'accepted_by' => $actor->id]);
+        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Accepted by '.$actor->name.' and sent to '.$manager->name);
+        AuditLog::record('job_order.accepted', $jobOrder, ['number' => $jobOrder->number, 'manager' => $manager->name]);
     }
 
     public function canAssign(User $user): bool
@@ -65,8 +90,13 @@ class ExecutionService
             throw ValidationException::withMessages(['execution_manager_id' => 'Choose an Execution Manager.']);
         }
 
-        $jobOrder->update(['execution_manager_id' => $manager->id, 'assigned_at' => $jobOrder->assigned_at ?? now()]);
-        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Assigned to '.$manager->name);
+        if (! $jobOrder->isAccepted()) {
+            $this->accept($jobOrder, $actor, $manager);
+
+            return;
+        }
+        $jobOrder->update(['execution_manager_id' => $manager->id, 'assigned_at' => now()]);
+        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Reassigned to '.$manager->name);
         AuditLog::record('job_order.assigned', $jobOrder, ['number' => $jobOrder->number, 'manager' => $manager->name]);
     }
 
@@ -154,8 +184,10 @@ class ExecutionService
         }
 
         return DB::transaction(function () use ($first, $latest, $actor) {
-            $run = $latest->replicate(['number', 'stage', 'status', 'status_reason', 'completed_at', 'stage_changed_at', 'assigned_at', 'parent_id', 'run', 'legacy']);
+            $run = $latest->replicate(['number', 'stage', 'status', 'status_reason', 'completed_at', 'stage_changed_at', 'assigned_at', 'accepted_at', 'accepted_by', 'parent_id', 'run', 'legacy']);
             $run->fill([
+                'accepted_at' => now(),
+                'accepted_by' => $actor->id,
                 'number' => $first->number.'-R'.($latest->run + 1),
                 'parent_id' => $first->id,
                 'run' => $latest->run + 1,

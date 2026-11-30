@@ -8,6 +8,7 @@ use App\Http\Controllers\ClientReportController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExecutionController;
+use App\Http\Controllers\JobOrderRequestController;
 use App\Http\Controllers\LsoController;
 use App\Http\Controllers\LsoExecutionController;
 use App\Http\Controllers\NawiriTreasuryController;
@@ -156,6 +157,8 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::post('/reports/{report}/review', [PipelineController::class, 'reviewReport'])->name('reports.review');
     Route::post('/report-comments/{comment}/acknowledge', [PipelineController::class, 'acknowledge'])->name('report-comments.acknowledge');
 
+    Route::get('/job-orders', [JobOrderRequestController::class, 'index'])->name('job-orders.index');
+    Route::post('/job-orders', [JobOrderRequestController::class, 'start'])->name('job-orders.start');
     Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
     Route::get('/approvals/create', [ApprovalController::class, 'create'])->name('approvals.create');
     Route::post('/approvals/delegates', [ApprovalController::class, 'storeDelegate'])->name('approvals.delegates.store');
@@ -165,10 +168,11 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::post('/approvals/{salesRequest}/act', [ApprovalController::class, 'act'])->name('approvals.act');
     Route::put('/approvals/{salesRequest}', [ApprovalController::class, 'resubmit'])->name('approvals.resubmit');
     Route::post('/approvals/{salesRequest}/withdraw', [ApprovalController::class, 'withdraw'])->name('approvals.withdraw');
-    Route::get('/approvals/{salesRequest}/attachment', [ApprovalController::class, 'attachment'])->name('approvals.attachment');
+    Route::get('/approvals/{salesRequest}/attachment/{index?}', [ApprovalController::class, 'attachment'])->whereNumber('index')->name('approvals.attachment');
 
     Route::get('/execution', [ExecutionController::class, 'index'])->name('execution.index');
     Route::get('/execution/job-orders/{jobOrder}', [ExecutionController::class, 'show'])->name('execution.show');
+    Route::post('/execution/job-orders/{jobOrder}/accept', [ExecutionController::class, 'accept'])->name('execution.accept');
     Route::post('/execution/job-orders/{jobOrder}/assign', [ExecutionController::class, 'assign'])->name('execution.assign');
     Route::post('/execution/job-orders/{jobOrder}/advance', [ExecutionController::class, 'advance'])->name('execution.advance');
     Route::post('/execution/job-orders/{jobOrder}/status', [ExecutionController::class, 'status'])->name('execution.status');

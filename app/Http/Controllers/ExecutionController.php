@@ -43,6 +43,7 @@ class ExecutionController extends Controller
             ->orderBy('created_at')->get();
 
         return view('execution.index', [
+            'toAccept' => $this->service->canAssign($user) ? JobOrder::open()->whereNull('accepted_at')->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager'])->orderBy('created_at')->get() : collect(),
             'jobOrders' => $jobOrders,
             'filters' => $filters,
             'managers' => User::whereIn('role', [User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS])->where('is_active', true)->orderBy('name')->get(['id', 'name']),
@@ -72,6 +73,14 @@ class ExecutionController extends Controller
         $this->service->assign($jobOrder, User::findOrFail($data['execution_manager_id']), $request->user());
 
         return back()->with('status', 'Assigned.');
+    }
+
+    public function accept(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate(['execution_manager_id' => ['nullable', 'integer', 'exists:users,id']]);
+        $this->service->accept($jobOrder, $request->user(), isset($data['execution_manager_id']) ? User::find($data['execution_manager_id']) : null);
+
+        return back()->with('status', 'Accepted and sent to '.$jobOrder->fresh()->executionManager?->name.'.');
     }
 
     public function advance(Request $request, JobOrder $jobOrder): RedirectResponse

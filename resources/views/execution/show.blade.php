@@ -44,11 +44,20 @@
     @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-        @if ($canAssign)
+        @if ($canAssign && ! $jo->isAccepted() && $jo->isOpen())
+            <form method="POST" action="{{ route('execution.accept', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">
+                @csrf
+                <div class="flex-1"><label for="accept_manager" class="field-label">Accept and send to</label><select id="accept_manager" name="execution_manager_id" class="field-control">@foreach ($managers as $m)<option value="{{ $m->id }}" @selected($jo->execution_manager_id === $m->id)>{{ $m->name }}{{ $jo->execution_manager_id === $m->id ? ' (proposed)' : '' }}</option>@endforeach</select></div>
+                <button class="btn btn-primary">Accept</button>
+            </form>
+        @elseif (! $jo->isAccepted())
+            <p class="text-sm text-ink-muted">Waiting for the Head of Operations to accept{{ $jo->executionManager ? ' (proposed: '.$jo->executionManager->name.')' : '' }}.</p>
+        @endif
+        @if ($canAssign && $jo->isAccepted())
             <form method="POST" action="{{ route('execution.assign', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">
                 @csrf
                 <div class="flex-1"><label for="execution_manager_id" class="field-label">Execution Manager</label><select id="execution_manager_id" name="execution_manager_id" class="field-control">@foreach ($managers as $m)<option value="{{ $m->id }}" @selected($jo->execution_manager_id === $m->id)>{{ $m->name }}</option>@endforeach</select></div>
-                <button class="btn btn-secondary">Assign</button>
+                <button class="btn btn-secondary">Reassign</button>
             </form>
         @endif
 

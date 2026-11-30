@@ -201,6 +201,14 @@ class User extends Authenticatable
      * The RMs under this supervisor. Only meaningful for a supervisor
      * account - an RM's own `rms()` is always empty.
      */
+    /**
+     * Job orders given to this Execution Manager.
+     */
+    public function executionJobOrders(): HasMany
+    {
+        return $this->hasMany(JobOrder::class, 'execution_manager_id');
+    }
+
     public function rms(): HasMany
     {
         return $this->hasMany(self::class, 'supervisor_id');
@@ -490,6 +498,7 @@ class User extends Authenticatable
             $this->isRm() => [
                 ['label' => 'My Day', 'route' => 'pipeline.my-day', 'pattern' => 'pipeline.my-day'],
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'My Clients', 'route' => 'rm.clients.index', 'pattern' => 'rm.clients.*'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
@@ -501,6 +510,7 @@ class User extends Authenticatable
             $this->isSupervisor() => [
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
                 ['label' => 'Review', 'route' => 'pipeline.review', 'pattern' => 'pipeline.review'],
+                ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
                 ['label' => 'My Clients', 'route' => 'supervisor.clients.index', 'pattern' => 'supervisor.clients.*'],
@@ -517,6 +527,7 @@ class User extends Authenticatable
             $this->isHeadOfSales() => [
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
                 ['label' => 'Review', 'route' => 'pipeline.review', 'pattern' => 'pipeline.review'],
+                ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'Reports', 'route' => 'reports.index', 'pattern' => 'reports.*'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
@@ -536,6 +547,7 @@ class User extends Authenticatable
             ],
             $this->isOfficeAdmin() || $this->isAdmin() => [
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
                 ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],

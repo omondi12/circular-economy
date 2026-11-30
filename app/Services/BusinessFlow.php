@@ -40,10 +40,10 @@ class BusinessFlow
                 'count' => $qualified->filter(fn ($o) => $index($o) <= SalesPipeline::stageIndex(SalesPipeline::NEGOTIATION))->count()],
             ['key' => 'opportunity', 'label' => 'Business opportunity identified', 'hint' => 'Contracting or closing',
                 'count' => $qualified->filter(fn ($o) => $index($o) >= SalesPipeline::stageIndex(SalesPipeline::CONTRACTING) && ! $pendingJobOrders->has($o->id))->count()],
-            ['key' => 'handover', 'label' => 'Handover', 'hint' => 'Job order in approval or just received',
-                'count' => $pendingJobOrders->count() + $jobOrders->where('status', 'in_progress')->where('stage', ExecutionPipeline::RECEIVED)->count()],
+            ['key' => 'handover', 'label' => 'Handover', 'hint' => 'Job order in approval, waiting for the Head of Operations, or just received',
+                'count' => $pendingJobOrders->count() + $jobOrders->filter(fn ($j) => $j->status === 'in_progress' && ($j->stage === ExecutionPipeline::RECEIVED || ! $j->isAccepted()))->count()],
             ['key' => 'execution', 'label' => 'Execution', 'hint' => 'Job orders being delivered',
-                'count' => $jobOrders->filter(fn ($j) => ($j->status === 'in_progress' && $j->stage !== ExecutionPipeline::RECEIVED) || $j->status === 'on_hold')->count()],
+                'count' => $jobOrders->filter(fn ($j) => ($j->status === 'in_progress' && $j->stage !== ExecutionPipeline::RECEIVED && $j->isAccepted()) || $j->status === 'on_hold')->count()],
             ['key' => 'finance', 'label' => 'Finance', 'hint' => 'Handed to Finance',
                 'count' => $jobOrders->where('status', 'completed')->count()],
         ];
