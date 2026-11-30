@@ -49,6 +49,8 @@
         </form>
     </div>
 
+    <x-business-flow :flow="$flow" title="From qualified business to execution" />
+
     {{-- Operations --}}
     <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
         <x-stat-tile label="Job orders" icon="document" tone="violet" :value="number_format($totals['count'])" :hint="$totals['new'].' new, '.$totals['unassigned'].' unassigned'" />

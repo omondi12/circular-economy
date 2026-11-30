@@ -52,8 +52,10 @@ class User extends Authenticatable
     public const ROLE_EXECUTION_MANAGER = 'execution_manager';
 
     /**
-     * Head of Sales (2026-11-30, the same role as Agent 360's): over every supervisor and RM; the final approver of
-     * job orders and closing forms. Sees every team, unlike a supervisor.
+     * Head of Sales (2026-11-30, the same role as Agent 360's): every supervisor reports to them, and through them
+     * every RM; the final approver of job orders, closings and deletions. Sales only (the boss, 2026-11-30): the
+     * pipeline, reviews, approvals and the sales dashboard, with no admin functions (no accounts, allocation, audit
+     * log, finance or execution).
      */
     public const ROLE_HEAD_OF_SALES = 'head_of_sales';
 
@@ -263,6 +265,14 @@ class User extends Authenticatable
         return in_array($this->role, [self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
+    /**
+     * The Head of Sales every supervisor reports to (2026-11-30): the active one, the first if there are several.
+     */
+    public static function headOfSales(): ?self
+    {
+        return once(fn () => self::where('role', self::ROLE_HEAD_OF_SALES)->where('is_active', true)->orderBy('id')->first());
+    }
+
     public function roleLabel(): string
     {
         return self::ROLE_LABELS[$this->role] ?? ucfirst((string) $this->role);
@@ -300,7 +310,7 @@ class User extends Authenticatable
      */
     public function canAccessAdminArea(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
     /**
@@ -337,7 +347,7 @@ class User extends Authenticatable
      */
     public function canAllocateRms(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
     /**
@@ -349,7 +359,7 @@ class User extends Authenticatable
      */
     public function canManageStateDepartmentContacts(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS], true);
     }
 
     /**
@@ -447,7 +457,8 @@ class User extends Authenticatable
     public function homeRouteName(): string
     {
         return match ($this->role) {
-            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS => 'admin.dashboard',
+            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS => 'admin.dashboard',
+            self::ROLE_HEAD_OF_SALES => 'sales.dashboard',
             self::ROLE_OFFICE_ADMIN => 'admin.requisitions.index',
             default => 'rm.dashboard',
         };
@@ -456,7 +467,8 @@ class User extends Authenticatable
     public function homeLabel(): string
     {
         return match ($this->role) {
-            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_SALES, self::ROLE_HEAD_OF_OPERATIONS => 'Admin',
+            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS => 'Admin',
+            self::ROLE_HEAD_OF_SALES => 'Sales',
             self::ROLE_OFFICE_ADMIN => 'Requisitions',
             default => 'My Dashboard',
         };
@@ -506,11 +518,7 @@ class User extends Authenticatable
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
                 ['label' => 'Review', 'route' => 'pipeline.review', 'pattern' => 'pipeline.review'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
-                ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
-                ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
-                ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
-                ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
-                ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
+                ['label' => 'Reports', 'route' => 'reports.index', 'pattern' => 'reports.*'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
             $this->isManagementStaff() => [

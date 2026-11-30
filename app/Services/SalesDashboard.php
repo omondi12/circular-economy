@@ -70,6 +70,7 @@ class SalesDashboard
         $activeRms = $scope->where('is_active', true)->where('role', User::ROLE_RM);
 
         return [
+            'flow' => app(BusinessFlow::class)->build($all->when($filters['stage'], fn ($c, $s) => $c->where('stage', $s))),
             'pipeline' => collect($filters['lot'] !== null ? [$filters['lot']] : [1, 2, 0])->mapWithKeys(fn (int $lot) => [$lot => collect(SalesPipeline::STAGES)->map(fn ($label, $stage) => [
                 'label' => $label,
                 'count' => $open->where('lot', $lot)->where('stage', $stage)->count(),

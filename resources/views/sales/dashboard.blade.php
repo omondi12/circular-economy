@@ -39,6 +39,8 @@
         <x-stat-tile label="Needs attention" icon="alert-circle" tone="gold" :value="number_format($h['orphans'] + $h['unclassified'])" :hint="$h['orphans'].' need an RM, '.$h['unclassified'].' lot to classify, '.$h['go_no_go'].' Go/No-Go'" />
     </div>
 
+    <x-business-flow :flow="$flow" />
+
     {{-- Pipeline by lot and stage --}}
     <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm overflow-x-auto">
         <h2 class="font-medium text-ink">Pipeline by lot and stage <span class="text-sm font-normal text-ink-faint">· open opportunities, estimated value</span></h2>
@@ -89,7 +91,7 @@
 
     @if ($supervisors->isNotEmpty() && ! $filters['rm_id'])
         <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm overflow-x-auto">
-            <h2 class="font-medium text-ink">By supervisor</h2>
+            <h2 class="font-medium text-ink">By supervisor <span class="text-sm font-normal text-ink-faint">· every supervisor reports to {{ \App\Models\User::headOfSales()?->name ?? 'the Head of Sales (not set yet)' }}</span></h2>
             <table class="mt-3 w-full text-sm">
                 <thead class="text-left text-ink-faint"><tr><th class="py-1 font-medium">Supervisor</th><th class="py-1 font-medium text-right">RMs</th><th class="py-1 font-medium text-right">Open</th><th class="py-1 font-medium text-right">Stale</th><th class="py-1 font-medium text-right">Reports / expected</th><th class="py-1 font-medium text-right">Quality</th></tr></thead>
                 <tbody class="divide-y divide-border">

@@ -39,7 +39,7 @@ class PipelineController extends Controller
             'supervisor_id' => ctype_digit((string) $request->query('supervisor_id')) ? (int) $request->query('supervisor_id') : null,
             'q' => trim((string) $request->query('q')) ?: null,
             'view' => $request->query('view') === 'list' ? 'list' : 'board',
-            'flag' => in_array($request->query('flag'), ['stale', 'review', 'unclassified', 'orphan', 'go_no_go'], true) ? $request->query('flag') : null,
+            'flag' => in_array($request->query('flag'), ['stale', 'review', 'unclassified', 'orphan', 'go_no_go', 'qualified'], true) ? $request->query('flag') : null,
         ];
 
         $opportunities = $this->service->visibleTo($user)->open()
@@ -60,6 +60,7 @@ class PipelineController extends Controller
         $rows = (match ($filters['flag']) {
             'stale' => $rows->where('stale', true),
             'orphan' => $rows->where('orphan', true),
+            'qualified' => $rows->filter(fn ($r) => $r['opportunity']->isQualified()),
             default => $rows,
         })->values();
 

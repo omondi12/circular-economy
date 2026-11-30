@@ -112,7 +112,7 @@ class Lso extends Model
      */
     public function scopeVisibleTo($query, User $viewer)
     {
-        if (in_array($viewer->role, [User::ROLE_ADMIN, User::ROLE_OFFICE_ADMIN, User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_SALES, User::ROLE_HEAD_OF_OPERATIONS], true)) {
+        if (in_array($viewer->role, [User::ROLE_ADMIN, User::ROLE_OFFICE_ADMIN, User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS], true)) {
             return $query;
         }
 

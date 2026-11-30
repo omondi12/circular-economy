@@ -154,6 +154,16 @@ class Opportunity extends Model
         return $this->isOpen() && ($this->last_activity_at === null || $this->last_activity_at->lt(now()->subDays(SalesPipeline::STALE_DAYS)));
     }
 
+    /**
+     * Qualified (2026-11-30, the boss): contact established, the client assessed and given a Go, a genuine
+     * opportunity approaching conversion and being prepared for handover to Execution. Open, past the Go decision or
+     * at Negotiation or later. Not yet business secured: that is an approved job order.
+     */
+    public function isQualified(): bool
+    {
+        return $this->isOpen() && (SalesPipeline::stageIndex($this->stage) >= SalesPipeline::stageIndex(SalesPipeline::NEGOTIATION) || $this->go_no_go === 'go');
+    }
+
     public function isOpen(): bool
     {
         return $this->outcome === null;

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Opportunity;
 use App\Models\User;
+use App\Services\BusinessFlow;
 use App\Services\ExecutionDashboard;
 use App\Services\OrderBook;
 use Illuminate\Contracts\View\View;
@@ -23,7 +25,7 @@ class LsoExecutionController extends Controller
      */
     public const STALE_DAYS = 30;
 
-    public function index(Request $request, OrderBook $book, ExecutionDashboard $dashboard): View
+    public function index(Request $request, OrderBook $book, ExecutionDashboard $dashboard, BusinessFlow $flow): View
     {
         $filters = $this->filters($request);
         $orders = $book->rows()->map(fn (array $o) => $this->execution($o));
@@ -38,6 +40,7 @@ class LsoExecutionController extends Controller
 
         return view('lso-execution.index', [
             ...$dashboard->build($filters),
+            'flow' => $flow->build(Opportunity::with(Opportunity::listRelations())->get(), allJobOrders: true),
             'orders' => $orders,
             'total' => $this->sums($live) + [
                 'cancelled' => $orders->where('cancelled', true)->count(),

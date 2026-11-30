@@ -330,4 +330,21 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->rm)->get(route('rm.clients.reports.index', $this->client))->assertOk()->assertSee('From earlier reports')->assertSee('Peter Kamau');
         $this->assertSame(0, Contact::count());
     }
+
+    public function test_qualified_opportunities_show_as_the_pipeline_just_before_execution(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 1, 'stage' => SalesPipeline::PROPOSAL, 'go_no_go' => 'pending']);
+        $this->assertFalse($o->fresh()->isQualified());
+
+        $this->actingAs($this->supervisor)->post(route('pipeline.go-no-go', $o), ['decision' => 'go', 'note' => 'Genuine opportunity'])->assertSessionHasNoErrors();
+        $this->assertTrue($o->fresh()->isQualified());
+
+        $flow = $this->get('/lso-execution?key=boss-key')->assertOk()->assertSee('Qualified business opportunities')->assertSee('Kenya Power')->viewData('flow');
+        $this->assertSame(['contact' => 0, 'qualified' => 1, 'opportunity' => 0, 'handover' => 0, 'execution' => 0, 'finance' => 0], collect($flow['steps'])->pluck('count', 'key')->all());
+        $this->assertSame('Negotiating terms', $flow['qualified']->sole()['readiness']);
+
+        $this->get('/sales-dashboard?key=boss-key')->assertOk()->assertSee('Client qualified');
+        $this->actingAs($this->headOfSales)->get(route('pipeline.index', ['flag' => 'qualified', 'view' => 'list']))->assertOk()->assertSee('Kenya Power');
+    }
 }

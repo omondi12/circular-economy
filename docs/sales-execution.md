@@ -10,6 +10,8 @@ Since 30 Nov 2026, Sales, Execution and Finance are separate in WIC. Each client
 
 Sales stages: 1 Prospecting, 2 Engagement, 3 Proposal and Compliance (with a Go/No-Go decision), 4 Negotiation, 5 Contracting, 6 Closing.
 
+**Qualified** is the pipeline immediately before execution: contact established, the client assessed and given a Go, a genuine opportunity being prepared for handover. It is not business secured; that is an approved job order. Both dashboards show the flow Contact established → Client qualified → Business opportunity identified → Handover → Execution → Finance, counted from the records, with the list of qualified clients.
+
 Outcomes: Won, Lost, Not interested, Dormant, Duplicate, Archived.
 
 Execution stages:
@@ -57,6 +59,9 @@ Execution stages:
 - **Overrides:** you can skip stages for your team's opportunities. Overrides are logged as admin overrides.
 
 ## Head of Sales
+
+Every supervisor reports to the Head of Sales. The role is sales only: Pipeline, Review, Approvals, Reports and the Sales dashboard, where they land after signing in. There are no admin functions: no accounts, allocation, audit log, LSOs, finance or execution.
+
 
 - **Final approval.** When you approve, a job order goes to Execution and the opportunity is Won, a closing sets the outcome, and a deletion archives the client.
 - **The Review queue also shows:**

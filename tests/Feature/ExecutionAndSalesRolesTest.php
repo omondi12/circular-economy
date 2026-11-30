@@ -31,7 +31,7 @@ class ExecutionAndSalesRolesTest extends TestCase
         $this->actingAs($josephine)->get(route('admin.dashboard'))->assertOk();
     }
 
-    public function test_an_admin_can_give_the_new_roles_and_heads_reach_the_admin_area(): void
+    public function test_an_admin_can_give_the_new_roles_the_head_of_operations_reaches_the_admin_area_and_the_head_of_sales_only_sales(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone_number' => '254700000952']);
         $staff = User::factory()->create(['role' => User::ROLE_RM, 'phone_number' => '254700000953']);
@@ -43,11 +43,22 @@ class ExecutionAndSalesRolesTest extends TestCase
             $this->actingAs($admin)->put(route('admin.users.update', $staff), ['name' => $staff->name, 'email' => $staff->email, 'phone_number' => $staff->phone_number, 'role' => $role])->assertRedirect();
             $staff->refresh();
             $this->assertSame($role, $staff->role);
-            $this->actingAs($staff)->get(route('admin.dashboard'))->assertOk();
             $this->assertFalse($staff->canManageLsoFinance());
         }
+        $this->actingAs($staff)->get(route('admin.dashboard'))->assertOk();
 
-        $this->actingAs($admin)->get(route('admin.users'))->assertSee('Head of Operations');
+        // The Head of Sales: sales only, no admin functions (the boss, 2026-11-30); every supervisor reports to them
+        $staff->update(['role' => User::ROLE_HEAD_OF_SALES, 'name' => 'Hannah Wairimu']);
+        $this->assertSame('sales.dashboard', $staff->homeRouteName());
+        foreach (['admin.dashboard', 'admin.users', 'admin.assign-rms', 'admin.audit-log', 'admin.lsos.index', 'admin.rm-targets.index'] as $route) {
+            $this->actingAs($staff)->get(route($route))->assertForbidden();
+        }
+        foreach (['pipeline.index', 'pipeline.review', 'approvals.index', 'sales.dashboard', 'reports.index'] as $route) {
+            $this->actingAs($staff)->get(route($route))->assertOk();
+        }
+        $this->assertFalse($staff->canAccessAdminArea() || $staff->canAllocateRms());
+        User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Allan Sifuna', 'phone_number' => '254700000956']);
+        $this->actingAs($admin)->get(route('admin.users'))->assertSee('Reports to')->assertSee('Hannah Wairimu');
     }
 
     public function test_an_rm_with_lsos_is_deactivated_not_deleted(): void

@@ -22,7 +22,7 @@
                         <th class="px-4 py-2 font-medium">Email</th>
                         <th class="px-4 py-2 font-medium">Role</th>
                         @if (auth()->user()->isAdmin())
-                            <th class="px-4 py-2 font-medium">Supervisor</th>
+                            <th class="px-4 py-2 font-medium">Reports to</th>
                         @endif
                         <th class="px-4 py-2 font-medium">Status</th>
                         <th class="px-4 py-2 font-medium">Action</th>
@@ -46,7 +46,7 @@
                             </td>
                             @if (auth()->user()->isAdmin())
                                 <td class="px-4 py-3 text-ink-faint">
-                                    {{ $user->isRm() ? ($user->supervisor->name ?? '—') : '—' }}
+                                    {{ $user->isRm() ? ($user->supervisor->name ?? '—') : ($user->isSupervisor() ? (\App\Models\User::headOfSales()?->name ?? 'Head of Sales (not set)') : '—') }}
                                 </td>
                             @endif
                             <td class="px-4 py-3">

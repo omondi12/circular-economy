@@ -2,7 +2,7 @@
 <x-layout title="Pipeline">
     @php
         $link = fn (array $change) => route('pipeline.index', array_filter(array_merge($filters, $change), fn ($v) => $v !== null && $v !== ''));
-        $flags = ['stale' => 'Stale', 'review' => 'Review stage', 'unclassified' => 'Lot to classify', 'go_no_go' => 'Go/No-Go pending', 'orphan' => 'Needs another RM'];
+        $flags = ['stale' => 'Stale', 'review' => 'Review stage', 'unclassified' => 'Lot to classify', 'go_no_go' => 'Go/No-Go pending', 'orphan' => 'Needs another RM', 'qualified' => 'Qualified (before execution)'];
     @endphp
 
     <x-page-header title="Pipeline" :subtitle="number_format($rows->count()).' open opportunit'.($rows->count() === 1 ? 'y' : 'ies').'. Each client and lot has one; its stage changes only on its page.'">
