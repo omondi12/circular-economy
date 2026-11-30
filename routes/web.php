@@ -108,6 +108,8 @@ Route::prefix('rm')->name('rm.')->middleware(['auth', 'role:rm,admin'])->group(f
     Route::get('/clients', [ClientReportController::class, 'rmClients'])->name('clients.index');
     Route::get('/clients/{client}/reports', [ClientReportController::class, 'rmShow'])->name('clients.reports.index');
     Route::post('/clients/{client}/reports', [ClientReportController::class, 'rmStore'])->name('clients.reports.store');
+    Route::get('/entities/{entity}/reports', [ClientReportController::class, 'rmEntityShow'])->name('entities.reports.index');
+    Route::post('/entities/{entity}/reports', [ClientReportController::class, 'rmEntityStore'])->name('entities.reports.store');
 
     Route::get('/reports/{report}/edit', [ClientReportController::class, 'rmEditReport'])->name('reports.edit');
     Route::put('/reports/{report}', [ClientReportController::class, 'rmUpdateReport'])->name('reports.update');
@@ -133,6 +135,8 @@ Route::prefix('supervisor')->name('supervisor.')->middleware(['auth', 'role:supe
     Route::get('/clients', [ClientReportController::class, 'rmClients'])->name('clients.index');
     Route::get('/clients/{client}/reports', [ClientReportController::class, 'rmShow'])->name('clients.reports.index');
     Route::post('/clients/{client}/reports', [ClientReportController::class, 'rmStore'])->name('clients.reports.store');
+    Route::get('/entities/{entity}/reports', [ClientReportController::class, 'rmEntityShow'])->name('entities.reports.index');
+    Route::post('/entities/{entity}/reports', [ClientReportController::class, 'rmEntityStore'])->name('entities.reports.store');
 
     Route::get('/reports/{report}/edit', [ClientReportController::class, 'rmEditReport'])->name('reports.edit');
     Route::put('/reports/{report}', [ClientReportController::class, 'rmUpdateReport'])->name('reports.update');
@@ -154,6 +158,8 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
 
     Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
     Route::get('/approvals/create', [ApprovalController::class, 'create'])->name('approvals.create');
+    Route::post('/approvals/delegates', [ApprovalController::class, 'storeDelegate'])->name('approvals.delegates.store');
+    Route::delete('/approvals/delegates/{delegate}', [ApprovalController::class, 'destroyDelegate'])->name('approvals.delegates.destroy');
     Route::post('/approvals', [ApprovalController::class, 'store'])->name('approvals.store');
     Route::get('/approvals/{salesRequest}', [ApprovalController::class, 'show'])->name('approvals.show');
     Route::post('/approvals/{salesRequest}/act', [ApprovalController::class, 'act'])->name('approvals.act');
@@ -166,6 +172,7 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::post('/execution/job-orders/{jobOrder}/assign', [ExecutionController::class, 'assign'])->name('execution.assign');
     Route::post('/execution/job-orders/{jobOrder}/advance', [ExecutionController::class, 'advance'])->name('execution.advance');
     Route::post('/execution/job-orders/{jobOrder}/status', [ExecutionController::class, 'status'])->name('execution.status');
+    Route::post('/execution/job-orders/{jobOrder}/next-run', [ExecutionController::class, 'nextRun'])->name('execution.next-run');
     Route::post('/execution/job-orders/{jobOrder}/order', [ExecutionController::class, 'registerOrder'])->name('execution.register-order');
     Route::post('/execution/job-orders/{jobOrder}/auction-value', [ExecutionController::class, 'auctionValue'])->name('execution.auction-value');
     Route::post('/execution/job-orders/{jobOrder}/collections', [ExecutionController::class, 'storeCollection'])->name('execution.collections.store');

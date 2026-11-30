@@ -19,7 +19,7 @@
                 @forelse ($reports as $report)
                     <li class="py-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
                         <div class="min-w-0">
-                            <span class="font-medium">{{ $report->client?->name }}</span> · {{ $report->rm?->name }} · {{ $report->report_date->format('d M Y') }} · {{ $report->engagement_type }}
+                            <span class="font-medium">{{ $report->clientName() }}</span> · {{ $report->rm?->name }} · {{ $report->report_date->format('d M Y') }} · {{ $report->engagement_type }}
                             @if ($report->needs_help)<span class="ml-1 rounded-full px-2 py-0.5 bg-red-50 text-red-700 text-xs">Needs help</span>@endif
                             @if (! empty($report->intel['flag_duplicate']))<span class="ml-1 rounded-full px-2 py-0.5 bg-gold-100 text-gold-700 text-xs">Duplicate or reassign</span>@endif
                             <span class="block text-ink-muted">{{ $report->outcome }}</span>
@@ -76,7 +76,7 @@
                 <p class="text-xs text-ink-faint">Before the report date or more than a year after it (likely a wrong year). Not changed automatically.</p>
                 <ul class="mt-3 divide-y divide-border text-sm">
                     @foreach ($badDates as $r)
-                        <li class="py-2">{{ $r->client?->name }} · {{ $r->rm?->name }} · reported {{ $r->report_date->format('d M Y') }}, follow-up {{ $r->follow_up_date->format('d M Y') }} @if (auth()->user()->isAdmin())<a href="{{ route('admin.reports.edit', $r) }}" class="text-brand-700 hover:underline">Fix</a>@endif</li>
+                        <li class="py-2">{{ $r->clientName() }} · {{ $r->rm?->name }} · reported {{ $r->report_date->format('d M Y') }}, follow-up {{ $r->follow_up_date->format('d M Y') }} @if (auth()->user()->isAdmin())<a href="{{ route('admin.reports.edit', $r) }}" class="text-brand-700 hover:underline">Fix</a>@endif</li>
                     @endforeach
                 </ul>
             </section>

@@ -71,4 +71,23 @@
                 </tbody>
             </table>
         </div>
+
+        @if ($entities->isNotEmpty())
+            <h2 class="mt-8 mb-3 font-medium text-ink">Ministries, state departments and institutions <span class="text-sm font-normal text-ink-faint">· {{ $entities->count() }}</span></h2>
+            <div class="bg-panel border border-border rounded-xl overflow-hidden shadow-sm overflow-x-auto">
+                <table data-stack class="w-full text-sm">
+                    <thead class="bg-brand-50 text-left text-ink-faint"><tr><th class="px-4 py-2 font-medium">Name</th><th class="px-4 py-2 font-medium">Type</th><th class="px-4 py-2 font-medium">Reports</th><th class="px-4 py-2 font-medium"></th></tr></thead>
+                    <tbody class="divide-y divide-border">
+                        @foreach ($entities as $entity)
+                            <tr class="hover:bg-panel-muted transition-colors">
+                                <td class="px-4 py-3 font-medium">{{ $entity->name }}</td>
+                                <td class="px-4 py-3 text-ink-muted">{{ [1 => 'Ministry', 2 => 'State department', 3 => 'Institution'][$entity->level] ?? '—' }}</td>
+                                <td class="px-4 py-3 tabular-nums text-ink-muted">{{ number_format($entity->reports_count) }}</td>
+                                <td class="px-4 py-3 text-right"><a href="{{ route($routePrefix.'.entities.reports.index', $entity) }}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-gold-50 text-gold-700 text-xs font-medium hover:bg-gold-100 transition-colors">Log Report</a></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
 </x-layout>

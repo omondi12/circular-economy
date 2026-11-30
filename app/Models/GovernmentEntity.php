@@ -22,6 +22,11 @@ class GovernmentEntity extends Model
         static::created(fn (self $client) => app(PipelineBackfill::class)->ensureOpportunity($client));
     }
 
+    public function reports(): HasMany
+    {
+        return $this->hasMany(ClientReport::class);
+    }
+
     public function opportunities(): HasMany
     {
         return $this->hasMany(Opportunity::class, 'government_entity_id');

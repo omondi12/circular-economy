@@ -9,9 +9,16 @@
 
 @php
     $opportunities = $client->opportunities()->get()->keyBy('lot');
-    $contacts = \App\Models\Contact::where('state_corporation_id', $client->id)->orderBy('name')->get();
+    $contacts = \App\Models\Contact::where($client instanceof \App\Models\GovernmentEntity ? 'government_entity_id' : 'state_corporation_id', $client->id)->orderBy('name')->get();
     $defaultLot = (int) old('lot', $opportunities->keys()->first(fn ($l) => $l > 0) ?? '');
     $stages = $opportunities->map(fn ($o) => ['stage' => $o->stageLabel(), 'status' => SalesPipeline::STATUSES[$o->status] ?? $o->status, 'outcome' => $o->outcome ? SalesPipeline::OUTCOMES[$o->outcome] : null, 'days' => $o->daysInStage()]);
+    // Contacts typed into earlier reports (before contacts were records), offered as suggestions: never saved until
+    // the RM sends a report with one (2026-11-30, Prompt v2 section 12)
+    $known = $contacts->map(fn ($c) => mb_strtolower(trim($c->name)))->all();
+    $suggestions = $client->reports()->whereNull('contact_id')->whereNotNull('contact_person')->orderByDesc('report_date')->get(['contact_person', 'contact_person_phone'])
+        ->unique(fn ($r) => mb_strtolower(trim($r->contact_person)))
+        ->reject(fn ($r) => in_array(mb_strtolower(trim($r->contact_person)), $known, true) || trim($r->contact_person) === '')
+        ->take(6)->values();
     $waiting = array_diff_key(SalesPipeline::STATUSES, [SalesPipeline::ACTIVE => true]);
     $row = 'grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border';
     $label = 'bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center';
@@ -60,10 +67,18 @@
                     <option value="{{ $c->id }}">{{ $c->name }}{{ $c->role_title ? ' · '.$c->role_title : '' }}{{ $c->is_decision_maker ? ' · decision-maker' : '' }}{{ $c->is_procurement ? ' · procurement' : '' }}</option>
                 @endforeach
             </select>
+            @if ($suggestions->isNotEmpty())
+                <div x-show="! contact" class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="text-ink-faint">From earlier reports:</span>
+                    @foreach ($suggestions as $s)
+                        <button type="button" class="rounded-full border border-border px-2 py-0.5 hover:border-brand-300" x-on:click="$refs.contactName.value = @js($s->contact_person); $refs.contactPhone.value = @js((string) $s->contact_person_phone); $refs.contactName.dispatchEvent(new Event('input', { bubbles: true }))">{{ $s->contact_person }}{{ $s->contact_person_phone ? ' · '.$s->contact_person_phone : '' }}</button>
+                    @endforeach
+                </div>
+            @endif
             <div x-show="! contact" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input type="text" id="contact_name" name="contact_name" value="{{ old('contact_name') }}" placeholder="Name" class="{{ $input }}">
+                <input type="text" id="contact_name" name="contact_name" x-ref="contactName" value="{{ old('contact_name') }}" placeholder="Name" class="{{ $input }}">
                 <input type="text" id="contact_role" name="contact_role" value="{{ old('contact_role') }}" placeholder="Role, e.g. Procurement Manager" class="{{ $input }}">
-                <input type="text" id="contact_phone" name="contact_phone" value="{{ old('contact_phone') }}" placeholder="Phone" class="{{ $input }}">
+                <input type="text" id="contact_phone" name="contact_phone" x-ref="contactPhone" value="{{ old('contact_phone') }}" placeholder="Phone" class="{{ $input }}">
                 <input type="email" id="contact_email" name="contact_email" value="{{ old('contact_email') }}" placeholder="Email" class="{{ $input }}">
                 <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="contact_procurement" value="1" @checked(old('contact_procurement'))> Procurement officer</label>
                 <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="contact_decision_maker" value="1" @checked(old('contact_decision_maker'))> Decision-maker</label>
@@ -158,3 +173,45 @@
         </div>
     </div>
 </div>
+
+{{-- Draft (2026-11-30): what the RM types is kept in this browser until the report is sent, so a dropped connection
+     or a closed tab doesn't lose it. Restored only when the form comes back empty (not after a validation error). --}}
+<p id="report-draft-note" class="hidden px-4 py-2 text-xs text-gold-700 bg-gold-50 border-b border-border">A draft of this report was restored from this device. <button type="button" id="report-draft-discard" class="underline">Discard it</button></p>
+<script>
+    (() => {
+        const note = document.getElementById('report-draft-note');
+        const form = note?.closest('form');
+        if (! form) return;
+        const key = 'wic-report-draft:' + @js(class_basename($client).':'.$client->id);
+        const fresh = @js(! session()->hasOldInput());
+        const fields = () => [...form.elements].filter((el) => el.name && el.type !== 'file' && el.name !== '_token' && el.type !== 'hidden');
+        const read = () => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } };
+        const save = () => {
+            const data = {};
+            fields().forEach((el) => {
+                if (el.type === 'checkbox') { (data[el.name] ??= []); if (el.checked) data[el.name].push(el.value); }
+                else if (el.type === 'radio') { if (el.checked) data[el.name] = el.value; }
+                else data[el.name] = el.value;
+            });
+            try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) {}
+        };
+        const draft = read();
+        // After Alpine has drawn the form, so its bindings take the restored values instead of resetting them
+        const restore = () => { if (fresh && draft) {
+            fields().forEach((el) => {
+                if (! (el.name in draft)) return;
+                if (el.type === 'checkbox') el.checked = draft[el.name].includes(el.value);
+                else if (el.type === 'radio') el.checked = draft[el.name] === el.value;
+                else el.value = draft[el.name];
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            note.classList.remove('hidden');
+        } };
+        window.Alpine ? restore() : document.addEventListener('alpine:initialized', restore, { once: true });
+        form.addEventListener('input', save);
+        form.addEventListener('change', save);
+        form.addEventListener('submit', () => { try { localStorage.removeItem(key); } catch (e) {} });
+        document.getElementById('report-draft-discard')?.addEventListener('click', () => { try { localStorage.removeItem(key); } catch (e) {} location.reload(); });
+    })();
+</script>

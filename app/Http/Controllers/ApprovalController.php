@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ApprovalDelegate;
+use App\Models\AuditLog;
 use App\Models\Opportunity;
 use App\Models\SalesRequest;
+use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\OpportunityService;
 use App\Support\SalesPipeline;
@@ -29,9 +32,40 @@ class ApprovalController extends Controller
         $requests = $this->approvals->visibleTo($user)->with(['submitter', 'stateCorporation', 'governmentEntity', 'steps'])->latest()->limit(200)->get();
 
         return view('approvals.index', [
-            'mine' => $requests->filter(fn (SalesRequest $r) => $this->approvals->canAct($user, $r)),
+            'mine' => SalesRequest::pending()->with(['submitter', 'stateCorporation', 'governmentEntity', 'steps'])->latest()->get()
+                ->filter(fn (SalesRequest $r) => $this->approvals->canAct($user, $r)),
             'requests' => $requests,
+            'delegates' => $user->isAdmin() ? ApprovalDelegate::with(['user', 'delegate'])->whereDate('ends_on', '>=', today())->orderBy('starts_on')->get() : collect(),
+            'approvers' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_HEAD_OF_SALES])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']) : collect(),
+            'staff' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_HEAD_OF_SALES, User::ROLE_ADMIN])->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
         ]);
+    }
+
+    /**
+     * An admin names a stand-in for a supervisor or the Head of Sales for a period.
+     */
+    public function storeDelegate(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+        $data = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+            'delegate_id' => ['required', 'integer', 'exists:users,id', 'different:user_id'],
+            'starts_on' => ['required', 'date'],
+            'ends_on' => ['required', 'date', 'after_or_equal:starts_on'],
+        ]);
+        $delegate = ApprovalDelegate::create([...$data, 'created_by' => $request->user()->id]);
+        AuditLog::record('approval_delegate.created', $delegate, ['for' => $delegate->user->name, 'delegate' => $delegate->delegate->name, 'from' => $data['starts_on'], 'to' => $data['ends_on']]);
+
+        return back()->with('status', $delegate->delegate->name.' stands in for '.$delegate->user->name.'.');
+    }
+
+    public function destroyDelegate(Request $request, ApprovalDelegate $delegate): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+        AuditLog::record('approval_delegate.removed', $delegate, ['for' => $delegate->user?->name, 'delegate' => $delegate->delegate?->name]);
+        $delegate->delete();
+
+        return back()->with('status', 'Stand-in removed.');
     }
 
     public function create(Request $request): View
@@ -54,7 +88,7 @@ class ApprovalController extends Controller
     public function show(Request $request, SalesRequest $salesRequest): View
     {
         $user = $request->user();
-        abort_unless($this->approvals->visibleTo($user)->whereKey($salesRequest->id)->exists() || $user->isHeadOfOperations(), 403);
+        abort_unless($this->approvals->visibleTo($user)->whereKey($salesRequest->id)->exists() || $user->isHeadOfOperations() || $this->approvals->canAct($user, $salesRequest), 403);
         $salesRequest->load(['steps.user', 'submitter.supervisor', 'opportunity', 'jobOrder']);
 
         return view('approvals.show', [

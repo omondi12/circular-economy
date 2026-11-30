@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ClientReport;
+use App\Models\Contact;
 use App\Models\GovernmentEntity;
 use App\Models\JobOrder;
 use App\Models\Lso;
@@ -290,5 +291,43 @@ class SalesExecutionFlowTest extends TestCase
         }
         $this->assertSame(1, SalesRequest::count());
         $this->assertSame(2, JobOrder::where('number', 'like', 'JO-DEMO-%')->count());
+    }
+
+    public function test_a_stand_in_decides_while_the_supervisor_is_away(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $this->actingAs($this->rm)->post(route('approvals.store'), ['type' => 'closing', 'opportunity_id' => $o->id, 'closing_type' => 'lost', 'reason' => 'Went to another provider', 'rm_comments' => 'Lost on price']);
+        $request = SalesRequest::sole();
+        $standIn = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Kadir Miriam', 'phone_number' => '254700001999']);
+
+        $this->actingAs($standIn)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
+        $this->actingAs($this->rm)->post(route('approvals.delegates.store'), ['user_id' => $this->supervisor->id, 'delegate_id' => $standIn->id, 'starts_on' => today()->toDateString(), 'ends_on' => today()->addWeek()->toDateString()])->assertForbidden();
+        $this->actingAs($this->admin)->post(route('approvals.delegates.store'), ['user_id' => $this->supervisor->id, 'delegate_id' => $standIn->id, 'starts_on' => today()->toDateString(), 'ends_on' => today()->addWeek()->toDateString()])->assertSessionHasNoErrors();
+
+        $this->actingAs($standIn)->get(route('approvals.index'))->assertOk()->assertSee('Kenya Power');
+        $this->actingAs($standIn)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->assertSame('supervisor_approved', $request->fresh()->status);
+        $this->assertStringStartsWith('Standing in for Allan Sifuna', $request->fresh()->steps->last()->comment);
+    }
+
+    public function test_a_recurring_job_order_starts_its_next_run_when_one_is_complete(): void
+    {
+        $job = JobOrder::create(['number' => 'JO-2026-0042', 'lot' => 2, 'stage' => 'collection_report', 'status' => 'in_progress', 'frequency' => 'Monthly', 'execution_manager_id' => $this->manager->id, 'rm_id' => $this->rm->id, 'stage_changed_at' => now()]);
+
+        $this->actingAs($this->manager)->post(route('execution.next-run', $job))->assertSessionHasErrors('run');
+        $job->update(['stage' => 'finance_handoff', 'status' => 'completed']);
+        $this->actingAs($this->manager)->post(route('execution.next-run', $job))->assertRedirect();
+
+        $run = JobOrder::where('parent_id', $job->id)->sole();
+        $this->assertSame(['JO-2026-0042-R2', 2, 'received', 'in_progress', $this->manager->id], [$run->number, $run->run, $run->stage, $run->status, $run->execution_manager_id]);
+        $this->actingAs($this->manager)->get(route('execution.show', $run))->assertOk()->assertSee('Run 2')->assertSee('JO-2026-0042');
+    }
+
+    public function test_contacts_from_earlier_reports_are_suggested_not_saved(): void
+    {
+        ClientReport::create(['state_corporation_id' => $this->client->id, 'report_date' => '2026-11-01', 'engagement_type' => 'Phone call', 'outcome' => 'Old report', 'current_stage' => 'Meeting held', 'contact_person' => 'Peter Kamau', 'contact_person_phone' => '0722000111']);
+
+        $this->actingAs($this->rm)->get(route('rm.clients.reports.index', $this->client))->assertOk()->assertSee('From earlier reports')->assertSee('Peter Kamau');
+        $this->assertSame(0, Contact::count());
     }
 }

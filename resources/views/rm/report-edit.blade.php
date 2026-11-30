@@ -1,8 +1,8 @@
 <x-layout title="Edit Report">
         <x-page-header
             title="Edit Report"
-            :subtitle="'For '.($report->client->name ?? 'an unknown client').' - logged '.$report->report_date->format('d M Y').'.'"
-            :back="route($routePrefix.'.clients.reports.index', $report->state_corporation_id)"
+            :subtitle="'For '.($report->clientName() ?? 'an unknown client').' - logged '.$report->report_date->format('d M Y').'.'"
+            :back="$report->state_corporation_id ? route($routePrefix.'.clients.reports.index', $report->state_corporation_id) : route($routePrefix.'.entities.reports.index', $report->government_entity_id)"
             back-label="Back to Reports"
         />
 

@@ -12,7 +12,7 @@
                 <h2 class="text-sm font-semibold text-white uppercase tracking-wide">Log a Report</h2>
             </div>
 
-            <form method="POST" action="{{ route($routePrefix.'.clients.reports.store', $client) }}" enctype="multipart/form-data">
+            <form method="POST" action="{{ $storeRoute ?? route($routePrefix.'.clients.reports.store', $client) }}" enctype="multipart/form-data">
                 @csrf
 
                 <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">

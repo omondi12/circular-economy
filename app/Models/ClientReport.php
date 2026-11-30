@@ -12,6 +12,7 @@ class ClientReport extends Model
 {
     protected $fillable = [
         'state_corporation_id',
+        'government_entity_id',
         'opportunity_id',
         'contact_id',
         'rm_id',
@@ -88,6 +89,24 @@ class ClientReport extends Model
     public function reviewComments(): HasMany
     {
         return $this->hasMany(ReportComment::class)->orderBy('created_at');
+    }
+
+    public function governmentEntity(): BelongsTo
+    {
+        return $this->belongsTo(GovernmentEntity::class)->withTrashed();
+    }
+
+    /**
+     * The client reported on: a state corporation, or (from 2026-11-30) a ministry, state department or institution.
+     */
+    public function clientRecord(): StateCorporation|GovernmentEntity|null
+    {
+        return $this->state_corporation_id ? $this->client : $this->governmentEntity;
+    }
+
+    public function clientName(): ?string
+    {
+        return $this->clientRecord()?->name;
     }
 
     public function contact(): BelongsTo

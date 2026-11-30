@@ -53,7 +53,7 @@ class ExecutionController extends Controller
     {
         $user = $request->user();
         abort_unless($this->service->visibleTo($user)->whereKey($jobOrder->id)->exists(), 403);
-        $jobOrder->load(['history.user', 'collections.lsoLot', 'lso', 'serviceOrder', 'rm', 'executionManager', 'opportunity', 'salesRequest']);
+        $jobOrder->load(['history.user', 'collections.lsoLot', 'lso', 'serviceOrder', 'rm', 'executionManager', 'opportunity', 'salesRequest', 'parent', 'runs']);
 
         return view('execution.show', [
             'jo' => $jobOrder,
@@ -89,6 +89,13 @@ class ExecutionController extends Controller
         $this->service->setStatus($jobOrder, $data['status'], $request->user(), $data['reason']);
 
         return back()->with('status', ExecutionPipeline::STATUSES[$data['status']].'.');
+    }
+
+    public function nextRun(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $run = $this->service->startNextRun($jobOrder, $request->user());
+
+        return redirect()->route('execution.show', $run)->with('status', 'Run '.$run->run.' started.');
     }
 
     public function registerOrder(Request $request, JobOrder $jobOrder): RedirectResponse

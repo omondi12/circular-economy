@@ -32,6 +32,17 @@
         </dl>
     </section>
 
+    @if ($jo->parent_id || $jo->runs->isNotEmpty() || ($canUpdate && $jo->status === 'completed'))
+        <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span>Run {{ $jo->run }}@if ($jo->parent) of <a href="{{ route('execution.show', $jo->parent) }}" class="text-brand-700 hover:underline">{{ $jo->parent->number }}</a>@endif
+                @foreach (($jo->parent ?? $jo)->runs as $r)@if ($r->id !== $jo->id) · <a href="{{ route('execution.show', $r) }}" class="text-brand-700 hover:underline">run {{ $r->run }}</a>@endif @endforeach
+                @if ($jo->frequency)<span class="text-ink-faint">· {{ $jo->frequency }}</span>@endif</span>
+            @if ($canUpdate && $jo->status === 'completed')
+                <form method="POST" action="{{ route('execution.next-run', $jo) }}">@csrf<button class="btn btn-secondary">Start the next run</button></form>
+            @endif
+        </section>
+    @endif
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
         @if ($canAssign)
             <form method="POST" action="{{ route('execution.assign', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">

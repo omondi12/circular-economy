@@ -79,8 +79,10 @@
                         <tr class="border-t border-border align-top" x-show="(band === '' || band === '{{ $c['band'] }}') && (all || band !== '' || {{ $i }} < 25)">
                             <td class="px-4 py-2 tabular-nums text-ink-faint" data-label="#">{{ $i + 1 }}</td>
                             <td class="px-4 py-2 min-w-[200px]" data-label="Client">
-                                @if ($c['client'])
+                                @if ($c['client'] instanceof \App\Models\StateCorporation)
                                     <a href="{{ route('state-corporations.show', $c['client']) }}" class="font-medium text-brand-700 hover:underline">{{ $c['client']->name }}</a>
+                                @elseif ($c['client'])
+                                    <span class="font-medium">{{ $c['client']->name }}</span>
                                 @else
                                     <span class="text-ink-faint">Client removed</span>
                                 @endif

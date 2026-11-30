@@ -49,17 +49,17 @@ class Agent360Records
      */
     private function reports(): array
     {
-        return ClientReport::query()->with('client')->orderBy('id')->get()->map(fn (ClientReport $report) => $this->record(
+        return ClientReport::query()->with(['client', 'governmentEntity'])->orderBy('id')->get()->map(fn (ClientReport $report) => $this->record(
             id: $report->id,
             agentId: $report->rm_id,
             date: $report->report_date?->toDateString(),
-            title: $report->client?->name ?? 'Client #'.$report->state_corporation_id,
+            title: $report->clientName() ?? 'Client #'.($report->state_corporation_id ?? 'ge-'.$report->government_entity_id),
             status: $report->stageLine(),
             amount: null,
             county: self::countyOf($report->client),
             fields: [
-                $this->field('client', 'Client', $report->client?->name),
-                $this->field('classification', 'Type of client', $report->client?->classification),
+                $this->field('client', 'Client', $report->clientName()),
+                $this->field('classification', 'Type of client', $report->client?->classification ?? ($report->governmentEntity ? ucfirst(str_replace('_', ' ', $report->governmentEntity->type)) : null)),
                 $this->field('engagement', 'Engagement', $report->engagement_type),
                 $this->field('contact', 'Contact person', $report->contact_person),
                 $this->field('outcome', 'Outcome', $report->outcome),

@@ -140,6 +140,37 @@ class ExecutionService
     }
 
     /**
+     * The next run of a recurring job order (Prompt v2 section 8): once a run is complete, the same order starts again
+     * at "Job order received" with the same details, the same Execution Manager and the next run number.
+     */
+    public function startNextRun(JobOrder $jobOrder, User $actor): JobOrder
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $first = $jobOrder->parent ?? $jobOrder;
+        $latest = $first->runs()->orderByDesc('run')->first() ?? $first;
+        if ($latest->status !== 'completed') {
+            throw ValidationException::withMessages(['run' => 'Finish run '.$latest->run.' first.']);
+        }
+
+        return DB::transaction(function () use ($first, $latest, $actor) {
+            $run = $latest->replicate(['number', 'stage', 'status', 'status_reason', 'completed_at', 'stage_changed_at', 'assigned_at', 'parent_id', 'run', 'legacy']);
+            $run->fill([
+                'number' => $first->number.'-R'.($latest->run + 1),
+                'parent_id' => $first->id,
+                'run' => $latest->run + 1,
+                'stage' => ExecutionPipeline::RECEIVED,
+                'status' => 'in_progress',
+                'assigned_at' => $latest->execution_manager_id ? now() : null,
+                'stage_changed_at' => now(),
+            ])->save();
+            $this->history($run, ExecutionPipeline::RECEIVED, 'in_progress', $actor, 'Run '.$run->run.' of '.$first->number);
+            AuditLog::record('job_order.run_started', $run, ['number' => $run->number, 'run' => $run->run]);
+
+            return $run;
+        });
+    }
+
+    /**
      * Register the client's order: a Lot 1 LSO (value 0 until the auction) or a Lot 2 service order. An existing LSO
      * with the same reference is linked instead of duplicated.
      *

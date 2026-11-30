@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class JobOrder extends Model
 {
     protected $fillable = [
-        'number', 'sales_request_id', 'opportunity_id', 'state_corporation_id', 'government_entity_id', 'lot', 'rm_id',
+        'number', 'parent_id', 'run', 'sales_request_id', 'opportunity_id', 'state_corporation_id', 'government_entity_id', 'lot', 'rm_id',
         'execution_manager_id', 'stage', 'status', 'items', 'hazardous', 'quantity', 'unit', 'frequency', 'location',
         'site_contact', 'value_minor', 'pricing_basis', 'payment_terms', 'reference', 'reference_date', 'start_date',
         'special_requirements', 'planned_collections', 'lso_id', 'service_order_id', 'status_reason', 'legacy',
@@ -26,10 +26,20 @@ class JobOrder extends Model
     protected function casts(): array
     {
         return [
-            'lot' => 'integer', 'items' => 'array', 'hazardous' => 'boolean', 'quantity' => 'decimal:2', 'value_minor' => 'integer',
+            'lot' => 'integer', 'run' => 'integer', 'items' => 'array', 'hazardous' => 'boolean', 'quantity' => 'decimal:2', 'value_minor' => 'integer',
             'reference_date' => 'date', 'start_date' => 'date', 'planned_collections' => 'integer', 'legacy' => 'boolean',
             'assigned_at' => 'datetime', 'stage_changed_at' => 'datetime', 'completed_at' => 'datetime',
         ];
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function runs(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')->orderBy('run');
     }
 
     public function opportunity(): BelongsTo

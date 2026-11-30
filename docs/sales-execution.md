@@ -24,11 +24,13 @@ Execution stages:
    - clients whose lot isn't recorded yet;
    - stages to check;
    - your supervisor's comments.
-2. **Log a report from My Clients.**
+2. **Log a report from My Clients.** Your ministries, state departments and institutions are listed there too, under the state corporations.
    - Pick the lot. For a client whose lot isn't recorded yet, this sets it.
    - Fill in the activity outcome, the contact and a summary of at least 20 characters.
    - Set the next action with its date. The date must be after the report date and within 180 days.
    - A report does not change the stage.
+   - What you type is kept on your phone as a draft until you send it, so a dropped connection doesn't lose it.
+   - Contacts typed into earlier reports appear as suggestions. One tap fills the new-contact fields; the contact is saved only when you send the report.
 3. **Change the stage on the opportunity page.** Tick the exit criteria and write a note.
    - Going back needs a reason.
    - Only your supervisor can skip a stage.
@@ -51,6 +53,7 @@ Execution stages:
   - RMs asking for help;
   - RMs with no report in 7 days.
 - **Approvals:** you are the first level for your team's job orders, closings and deletions. Approve, return or reject; returning or rejecting needs a comment. Each level has 2 working days.
+- **When you're away:** an admin can name a stand-in on the Approvals page. Every step they take says who they stood in for.
 - **Overrides:** you can skip stages for your team's opportunities. Overrides are logged as admin overrides.
 
 ## Head of Sales
@@ -74,6 +77,7 @@ Execution stages:
   - **record collections.** Lot 2 collections are priced at the contract rate and wait for Finance.
 - **Exceptions:** put a job order on hold, cancel it, or return it to Sales, always with a reason. Returning it reopens the opportunity at Closing.
 - **Handing over to Finance** completes the job order.
+- **Recurring work:** on a completed job order, start the next run. It is numbered under the same order (for example JO-2026-0042-R2) and keeps the same details and Execution Manager.
 
 ## Head of Operations
 
@@ -102,5 +106,5 @@ Execution stages:
 ## Rollback
 
 - **Code:** redeploy the previous commit. The new tables stay, and the old code ignores them.
-- **Database:** roll back the three migrations of 30 Nov 2026 in reverse order. This drops the new tables and columns, including every opportunity, job order and approval made since, and gives `execution_manager` accounts back the `operations` role. Back up first.
+- **Database:** roll back the six migrations of 30 Nov 2026 in reverse order. This drops the new tables and columns, including every opportunity, job order and approval made since, and gives `execution_manager` accounts back the `operations` role. Back up first.
 - **Clients archived by delete requests** are soft-deleted (`deleted_at`). Clear `deleted_at` to restore one.

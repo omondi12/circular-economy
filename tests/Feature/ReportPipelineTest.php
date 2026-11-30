@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\ClientReport;
 use App\Models\Contact;
+use App\Models\GovernmentEntity;
 use App\Models\SalesRequest;
 use App\Models\StateCorporation;
 use App\Models\User;
@@ -113,5 +114,28 @@ class ReportPipelineTest extends TestCase
         $client = $analysis['clients']->first();
         $this->assertSame(['Contracting › Contract awarded', 'contracting', true], [$client['stage'], $client['phase'], $client['hot']]);
         $this->assertSame(1, collect($analysis['stages'])->firstWhere('stage', 'Contracting')['count']);
+    }
+
+    public function test_an_rm_reports_on_their_ministry_or_institution_like_any_client(): void
+    {
+        $rm = User::where('role', User::ROLE_RM)->sole();
+        $ministry = GovernmentEntity::create(['name' => 'Ministry of Health', 'level' => 1, 'type' => 'ministry', 'assigned_rm_id' => $rm->id]);
+        $other = GovernmentEntity::create(['name' => 'Ministry of Energy', 'level' => 1, 'type' => 'ministry']);
+
+        $this->actingAs($rm)->get(route('rm.clients.index'))->assertOk()->assertSee('Ministry of Health')->assertDontSee('Ministry of Energy');
+        $this->actingAs($rm)->get(route('rm.entities.reports.index', $other))->assertForbidden();
+        $this->actingAs($rm)->get(route('rm.entities.reports.index', $ministry))->assertOk()->assertSee('name="activity_outcome"', false);
+
+        $this->actingAs($rm)->post(route('rm.entities.reports.store', $ministry), [
+            'report_date' => today()->toDateString(), 'engagement_type' => 'Physical visit', 'activity_outcome' => 'meeting_held', 'lot' => 2,
+            'outcome' => 'Met the PS about hospital waste across the ministry.', 'contact_name' => 'Dr Achieng', 'next_action_type' => 'meeting', 'next_action_due' => today()->addWeek()->toDateString(),
+        ])->assertRedirect(route('rm.entities.reports.index', $ministry))->assertSessionHasNoErrors();
+
+        $report = ClientReport::sole();
+        $this->assertSame([null, $ministry->id, 'Ministry of Health'], [$report->state_corporation_id, $report->government_entity_id, $report->clientName()]);
+        $this->assertSame(2, $ministry->opportunities()->sole()->lot);
+        $this->assertSame($ministry->id, Contact::sole()->government_entity_id);
+        $this->get(route('reports.index'))->assertOk()->assertSee('Ministry of Health');
+        $this->get(route('reports.analysis'))->assertOk()->assertSee('Ministry of Health');
     }
 }

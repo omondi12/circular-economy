@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\ClientReport;
+use App\Models\GovernmentEntity;
 use App\Models\StateCorporation;
 use App\Models\User;
 use App\Services\OpportunityService;
@@ -47,8 +48,8 @@ class ClientReportController extends Controller
         ];
 
         $reports = ClientReport::query()
-            ->with(['client', 'rm', 'createdBy'])
-            ->when($filters['q'], fn ($q, $v) => $q->whereHas('client', fn ($cq) => $cq->where('name', 'like', "%{$v}%")))
+            ->with(['client', 'governmentEntity', 'rm', 'createdBy'])
+            ->when($filters['q'], fn ($q, $v) => $q->where(fn ($w) => $w->whereHas('client', fn ($cq) => $cq->where('name', 'like', "%{$v}%"))->orWhereHas('governmentEntity', fn ($eq) => $eq->where('name', 'like', "%{$v}%"))))
             ->when($filters['rm_id'], fn ($q, $v) => $q->where('rm_id', $v))
             ->when($filters['stage'], fn ($q, $v) => $q->where('stage', $v))
             ->when($filters['current_stage'], fn ($q, $v) => $q->where('current_stage', $v))
@@ -138,7 +139,7 @@ class ClientReportController extends Controller
         $report->update($data);
 
         AuditLog::record('client.report_updated', $report, [
-            'client' => $report->client?->name,
+            'client' => $report->clientName(),
             'report_date' => $data['report_date'],
             'current_stage' => $data['current_stage'],
         ]);
@@ -165,7 +166,14 @@ class ClientReportController extends Controller
             ->orderBy('name')
             ->get();
 
+        // Ministries, state departments and institutions assigned to them can be reported on too (2026-11-30)
+        $entities = GovernmentEntity::query()->withCount('reports')
+            ->when(! $user->isAdmin(), fn ($q) => $q->where('assigned_rm_id', $user->id), fn ($q) => $q->whereNotNull('assigned_rm_id'))
+            ->when($search, fn ($q, $v) => $q->where('name', 'like', "%{$v}%"))
+            ->orderBy('level')->orderBy('name')->limit(500)->get();
+
         return view('rm.clients', [
+            'entities' => $entities,
             'clients' => $clients,
             'search' => $search,
             'routePrefix' => $this->routePrefix(),
@@ -194,6 +202,41 @@ class ClientReportController extends Controller
             'stages' => ClientReportOptions::STAGES,
             'routePrefix' => $this->routePrefix(),
         ]);
+    }
+
+    /**
+     * The report page for a ministry, state department or institution assigned to the RM (2026-11-30): the same form
+     * and history as a state corporation's.
+     */
+    public function rmEntityShow(GovernmentEntity $entity): View
+    {
+        $this->authorizeOwnEntity($entity);
+
+        return view('rm.client-reports', [
+            'client' => $entity,
+            'reports' => $entity->reports()->with(['rm', 'createdBy'])->orderByDesc('report_date')->orderByDesc('id')->paginate(20),
+            'engagementTypes' => ClientReportOptions::ENGAGEMENT_TYPES,
+            'stages' => ClientReportOptions::STAGES,
+            'routePrefix' => $this->routePrefix(),
+            'storeRoute' => route($this->routePrefix().'.entities.reports.store', $entity),
+        ]);
+    }
+
+    public function rmEntityStore(Request $request, GovernmentEntity $entity, ReportRecorder $recorder): RedirectResponse
+    {
+        $this->authorizeOwnEntity($entity);
+
+        $data = $request->validate(ReportRecorder::rules());
+        unset($data['rm_id']);
+        $recorder->record($entity, $data, $request->user(), $request->user()->id, $request->file('document'));
+
+        return redirect()->route($this->routePrefix().'.entities.reports.index', $entity)
+            ->with('status', "Report logged for {$entity->name}.");
+    }
+
+    private function authorizeOwnEntity(GovernmentEntity $entity): void
+    {
+        abort_unless(Auth::user()->isAdmin() || $entity->assigned_rm_id === Auth::id(), 403);
     }
 
     public function rmStore(Request $request, StateCorporation $client, ReportRecorder $recorder): RedirectResponse
@@ -242,12 +285,14 @@ class ClientReportController extends Controller
         $report->update($data);
 
         AuditLog::record('client.report_updated', $report, [
-            'client' => $report->client?->name,
+            'client' => $report->clientName(),
             'report_date' => $data['report_date'],
             'current_stage' => $data['current_stage'],
         ]);
 
-        return redirect()->route($this->routePrefix().'.clients.reports.index', $report->state_corporation_id)
+        return redirect()->to($report->state_corporation_id
+            ? route($this->routePrefix().'.clients.reports.index', $report->state_corporation_id)
+            : route($this->routePrefix().'.entities.reports.index', $report->government_entity_id))
             ->with('status', 'Report updated.');
     }
 

@@ -472,7 +472,7 @@ class RequisitionPaymentTest extends TestCase
         $settled = false;
         $authorized = false;
         $provider = fn () => ['payment' => [
-            'id' => 'otp-payment', 'status' => 'SUBMITTED', 'jpRef' => 'otp-ref',
+            'id' => '5f0c2a3e-8b1d-4c6e-9a7f-0d2b4e6f8a10', 'status' => 'SUBMITTED', 'jpRef' => 'otp-ref',
             'requiresOtp' => true, 'otpReference' => 'otp-ref', 'transferRoute' => 'DIRECT_WALLET',
         ]];
         Http::preventStrayRequests();
@@ -525,7 +525,7 @@ class RequisitionPaymentTest extends TestCase
             'requisition_id' => $requisition->id, 'initiated_by_id' => $admin->id,
             'category' => 'transport', 'amount_minor' => 150000, 'phone_number' => '254733333333',
             'provider' => 'NAWIRI_WALLET', 'status' => 'submitted', 'idempotency_key' => 'otp-existing',
-            'nawiri_payment_id' => 'otp-payment', 'provider_reference' => 'otp-ref',
+            'nawiri_payment_id' => '5f0c2a3e-8b1d-4c6e-9a7f-0d2b4e6f8a10', 'provider_reference' => 'otp-ref',
             'provider_response' => ['payment' => ['requiresOtp' => true, 'otpReference' => 'otp-ref']],
         ]);
         $this->actingAs($admin);

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\ClientReport;
 use App\Models\Contact;
+use App\Models\GovernmentEntity;
 use App\Models\StateCorporation;
 use App\Models\User;
 use App\Support\ClientReportOptions;
@@ -81,7 +82,7 @@ class ReportRecorder
      *
      * @throws ValidationException
      */
-    public function record(StateCorporation $client, array $data, User $actor, int $rmId, ?UploadedFile $document = null): ClientReport
+    public function record(StateCorporation|GovernmentEntity $client, array $data, User $actor, int $rmId, ?UploadedFile $document = null): ClientReport
     {
         return DB::transaction(function () use ($client, $data, $actor, $rmId, $document) {
             $opportunity = $this->opportunities->forClientLot($client, (int) $data['lot'], $actor);
@@ -182,10 +183,12 @@ class ReportRecorder
      *
      * @param  array<string, mixed>  $data
      */
-    private function contact(StateCorporation $client, array $data, User $actor): ?Contact
+    private function contact(StateCorporation|GovernmentEntity $client, array $data, User $actor): ?Contact
     {
+        $column = $client instanceof StateCorporation ? 'state_corporation_id' : 'government_entity_id';
+
         if (! empty($data['contact_id'])) {
-            $contact = Contact::where('state_corporation_id', $client->id)->find($data['contact_id']);
+            $contact = Contact::where($column, $client->id)->find($data['contact_id']);
             if (! $contact) {
                 throw ValidationException::withMessages(['contact_id' => 'Pick one of this client\'s contacts.']);
             }
@@ -198,7 +201,7 @@ class ReportRecorder
         }
 
         return Contact::create([
-            'state_corporation_id' => $client->id,
+            $column => $client->id,
             'name' => $data['contact_name'],
             'role_title' => $data['contact_role'] ?? null,
             'phone' => $data['contact_phone'] ?? null,

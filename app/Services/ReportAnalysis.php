@@ -81,7 +81,7 @@ class ReportAnalysis
      */
     public function build(): array
     {
-        $reports = ClientReport::query()->with(['client:id,name,assigned_rm_id', 'rm:id,name'])
+        $reports = ClientReport::query()->with(['client:id,name,assigned_rm_id', 'governmentEntity:id,name,assigned_rm_id', 'rm:id,name'])
             ->orderByDesc('report_date')->orderByDesc('id')->get();
         $today = today();
 
@@ -127,7 +127,7 @@ class ReportAnalysis
      */
     private function clients(Collection $reports, Carbon $today): Collection
     {
-        return $reports->groupBy('state_corporation_id')->map(function (Collection $group) use ($today) {
+        return $reports->groupBy(fn (ClientReport $r) => $r->state_corporation_id ? 'sc-'.$r->state_corporation_id : 'ge-'.$r->government_entity_id)->map(function (Collection $group) use ($today) {
             /** @var ClientReport $latest */
             $latest = $group->first();
             // Past negotiation (contracting, auction, collection, finance…, 2026-11-27): in business, so hot
@@ -164,7 +164,7 @@ class ReportAnalysis
             ]));
 
             return [
-                'client' => $latest->client,
+                'client' => $latest->clientRecord(),
                 'rm' => $latest->rm,
                 'rms' => $group->pluck('rm_id')->unique()->count(),
                 'reports' => $group->count(),

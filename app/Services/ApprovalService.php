@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ApprovalDelegate;
 use App\Models\ApprovalStep;
 use App\Models\AuditLog;
 use App\Models\GovernmentEntity;
@@ -64,11 +65,28 @@ class ApprovalService
      */
     public function canAct(User $user, SalesRequest $request): bool
     {
+        return $this->entitled($user, $request) || $this->standingInFor($user, $request) !== null;
+    }
+
+    /**
+     * Decides at this level in their own right: the submitter's supervisor, then the Head of Sales; admins at both.
+     */
+    private function entitled(User $user, SalesRequest $request): bool
+    {
         return match ($request->status) {
             'submitted' => $user->isAdmin() || ($user->isSupervisor() && $request->submitter?->supervisor_id === $user->id),
             'supervisor_approved' => $user->isAdmin() || $user->isHeadOfSales(),
             default => false,
         };
+    }
+
+    /**
+     * The approver this user stands in for on this request today, if any.
+     */
+    public function standingInFor(User $user, SalesRequest $request): ?User
+    {
+        return ApprovalDelegate::active()->where('delegate_id', $user->id)->with('user')->get()->pluck('user')->filter()
+            ->first(fn (User $approver) => $approver->is_active && $approver->id !== $request->submitted_by && $this->entitled($approver, $request));
     }
 
     /**
@@ -104,7 +122,8 @@ class ApprovalService
 
         DB::transaction(function () use ($request, $user, $action, $comment) {
             $level = $request->status === 'submitted' ? 'supervisor' : 'head_of_sales';
-            $this->step($request, $level, $action, $user, $comment);
+            $for = $this->entitled($user, $request) ? null : $this->standingInFor($user, $request);
+            $this->step($request, $level, $action, $user, ($for ? 'Standing in for '.$for->name.'. ' : '').$comment);
 
             $request->status = match (true) {
                 $action === 'return' => 'returned',

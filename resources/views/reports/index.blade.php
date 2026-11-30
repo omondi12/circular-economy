@@ -138,7 +138,7 @@
                             <tr class="hover:bg-panel-muted transition-colors align-top">
                                 <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $report->report_date->format('d M Y') }}</td>
                                 <td class="px-4 py-3 font-medium max-w-xs">
-                                    <div class="line-clamp-2">{{ $report->client->name ?? '—' }}</div>
+                                    <div class="line-clamp-2">{{ $report->clientName() ?? '—' }}</div>
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap">{{ $report->rm->name ?? '—' }}</td>
                                 <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $report->engagement_type }}</td>
@@ -189,7 +189,7 @@
                     <div class="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[85vh] overflow-y-auto">
                         <div class="flex items-start justify-between gap-3 px-5 py-4 border-b border-border">
                             <div>
-                                <h3 class="font-semibold text-ink">{{ $report->client->name ?? 'Report' }}</h3>
+                                <h3 class="font-semibold text-ink">{{ $report->clientName() ?? 'Report' }}</h3>
                                 <p class="text-xs text-ink-faint mt-0.5">{{ $report->report_date->format('d M Y') }} · {{ $report->engagement_type }}</p>
                             </div>
                             <button type="button" @click="activeReport = null" class="shrink-0 p-1.5 rounded-md text-ink-faint hover:text-ink hover:bg-panel-muted transition-colors">
