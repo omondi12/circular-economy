@@ -6,7 +6,6 @@ use App\Models\AuditLog;
 use App\Models\ClientReport;
 use App\Models\Collection;
 use App\Models\GovernmentEntity;
-use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\LsoLot;
 use App\Models\LsoPayment;
@@ -17,7 +16,10 @@ use App\Models\SalesRequest;
 use App\Models\ServiceOrder;
 use App\Models\StateCorporation;
 use App\Models\User;
+use App\Services\ExecutionDashboard;
+use App\Services\FinanceSummary;
 use App\Support\PhoneNumber;
+use App\Support\SalesPipeline;
 use App\Support\WasteCategories;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -38,7 +40,7 @@ class AdminController extends Controller
      * a supervisor account was seeing every figure exactly like an admin,
      * which this closes). Admins are unrestricted.
      */
-    public function dashboard(): View
+    public function dashboard(ExecutionDashboard $execution, FinanceSummary $finance): View
     {
         $viewer = auth()->user();
         $isSupervisor = $viewer->isSupervisor();
@@ -116,10 +118,15 @@ class AdminController extends Controller
             'requisitionPendingCount' => ($isSupervisor || $isExecutionManager)
                 ? Requisition::where('requester_id', $viewer->id)->where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count()
                 : Requisition::where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count(),
-            // Pipeline, approvals and execution at a glance (2026-11-30)
+            // Sales, execution and finance pipelines (2026-12-02, the boss): the same figures as the sales pipeline,
+            // the execution dashboard and its Finance panel. An opportunity at Closing either becomes a job order
+            // (won) or is dropped (any other outcome).
             'opportunitiesByStage' => Opportunity::open()->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage'),
-            'pendingApprovals' => SalesRequest::pending()->count(),
-            'jobOrdersInExecution' => JobOrder::open()->count(),
+            'opportunitiesWon' => Opportunity::where('outcome', SalesPipeline::WON)->count(),
+            'opportunitiesDropped' => Opportunity::whereNotNull('outcome')->where('outcome', '!=', SalesPipeline::WON)->count(),
+            'jobOrdersAwaitingApproval' => SalesRequest::pending()->where('type', 'job_order')->count(),
+            'execution' => $execution->build(['kind' => '', 'manager_id' => '', 'from' => '', 'to' => ''])['totals'],
+            'finance' => $finance->totals($finance->orders()),
             'lsoCount' => $lsos->count(),
             'lsoFullyPaidCount' => $lsoFullyPaidCount,
             'lsoInProgressCount' => $lsos->count() - $lsoFullyPaidCount - $lsoCancelledCount,

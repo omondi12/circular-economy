@@ -63,6 +63,38 @@ class SalesExecutionFlowTest extends TestCase
         $this->client = StateCorporation::create(['name' => 'Kenya Power', 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $this->rm->id]);
     }
 
+    public function test_admin_dashboard_splits_sales_execution_and_finance_pipelines(): void
+    {
+        $clients = collect(['KenGen', 'KPA', 'KAA'])->map(fn (string $name) => StateCorporation::create(['name' => $name, 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $this->rm->id]));
+        $clients[0]->opportunities()->update(['stage' => SalesPipeline::CLOSING]);
+        $clients[1]->opportunities()->update(['stage' => SalesPipeline::CLOSING, 'outcome' => SalesPipeline::WON]);
+        $clients[2]->opportunities()->update(['stage' => SalesPipeline::NEGOTIATION, 'outcome' => 'lost']);
+
+        $job = fn (string $number, array $extra) => JobOrder::create(['number' => $number, 'state_corporation_id' => $this->client->id, 'lot' => 2, 'rm_id' => $this->rm->id, 'stage' => 'collection', 'value_minor' => 100, ...$extra]);
+        $job('JO-2026-0001', ['status' => 'in_progress', 'stage_changed_at' => now()->subDays(20), 'accepted_at' => now()]);
+        $job('JO-2026-0002', ['status' => 'completed', 'stage' => 'finance_handoff', 'stage_changed_at' => now(), 'completed_at' => now()]);
+
+        Lso::create([
+            'reference_number' => 'LSO-1', 'user_id' => $this->rm->id, 'customer_name' => 'KPA', 'original_amount_minor' => 50_000_000,
+            'issue_date' => now()->subDays(40), 'status' => Lso::STATUS_RECORDED, 'document_path' => 'lso-documents/fake.pdf',
+            'document_original_filename' => 'fake.pdf', 'document_mime' => 'application/pdf', 'created_by' => $this->rm->id,
+        ]);
+
+        $response = $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('Sales Pipeline')->assertSee('Execution Pipeline')->assertSee('Finance Pipeline')
+            ->assertSee('1 became job orders · 1 dropped')
+            ->assertSee('KES 500,000')
+            ->assertViewHas('opportunitiesWon', 1)
+            ->assertViewHas('opportunitiesDropped', 1);
+
+        $this->assertSame(1, $response->viewData('opportunitiesByStage')[SalesPipeline::CLOSING]);
+        $this->assertSame(1, $response->viewData('opportunitiesByStage')[SalesPipeline::PROSPECTING]);
+        $execution = $response->viewData('execution');
+        $this->assertSame([2, 1, 1, 1], [$execution['count'], $execution['in_progress'], $execution['stalled'], $execution['completed']]);
+        $finance = $response->viewData('finance');
+        $this->assertSame([1, 50_000_000, 0, 50_000_000, 1], [$finance['count'], $finance['value'], $finance['received'], $finance['balance'], $finance['stale']]);
+    }
+
     private function report(array $fields = [])
     {
         return $this->actingAs($this->rm)->post(route('rm.clients.reports.store', $this->client), [
@@ -215,7 +247,7 @@ class SalesExecutionFlowTest extends TestCase
             $this->actingAs($user)->get(route('execution.index'))->assertOk();
             $this->actingAs($user)->get(route('pipeline.my-day'))->assertOk();
         }
-        $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()->assertSee('Pending approvals')->assertSee('Job orders in execution');
+        $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()->assertSee('Sales Pipeline')->assertSee('Execution Pipeline')->assertSee('Finance Pipeline');
 
         // RMs no longer record collections themselves
         config(['services.collections.rm_records' => false]);

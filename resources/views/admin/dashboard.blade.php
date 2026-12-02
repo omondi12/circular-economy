@@ -19,13 +19,56 @@
             </div>
         </header>
 
-        {{-- People & RM Operations: who's operating, and how much ground is covered. --}}
-        <h2 class="section-title">Pipeline &amp; Execution</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-            <x-stat-tile label="Open opportunities" icon="layout-dashboard" tone="green" :value="number_format($opportunitiesByStage->sum())" :hint="collect(\App\Support\SalesPipeline::STAGES)->map(fn ($label, $stage) => $label.' '.($opportunitiesByStage[$stage] ?? 0))->join(' · ')" :href="route('pipeline.index')" />
-            <x-stat-tile label="Pending approvals" icon="stamp" tone="gold" :value="number_format($pendingApprovals)" hint="Job orders, closings and deletions" :href="route('approvals.index')" />
-            <x-stat-tile label="Job orders in execution" icon="recycle" tone="teal" :value="number_format($jobOrdersInExecution)" :href="route('execution.index')" />
-            <x-stat-tile label="Sales dashboard" icon="search" tone="violet" value="Open" hint="Pipeline, reporting and approvals" :href="route('sales.dashboard')" />
+        @php
+            $stageTiles = [
+                \App\Support\SalesPipeline::PROSPECTING => ['icon' => 'search', 'tone' => 'green', 'hint' => 'Finding the contact and need'],
+                \App\Support\SalesPipeline::ENGAGEMENT => ['icon' => 'user', 'tone' => 'teal', 'hint' => 'Talking to the client'],
+                \App\Support\SalesPipeline::PROPOSAL => ['icon' => 'file-text', 'tone' => 'violet', 'hint' => 'Proposal sent, compliance in progress'],
+                \App\Support\SalesPipeline::NEGOTIATION => ['icon' => 'scale', 'tone' => 'gold', 'hint' => 'Agreeing the terms'],
+                \App\Support\SalesPipeline::CONTRACTING => ['icon' => 'stamp', 'tone' => 'teal', 'hint' => 'Award or LSO being secured'],
+            ];
+            $kes = fn (int $minor) => 'KES '.number_format($minor / 100);
+            $staleDays = \App\Services\FinanceSummary::STALE_DAYS;
+        @endphp
+
+        {{-- Sales pipeline: open opportunities at each stage. Closing ends as a job order or dropped. --}}
+        <div class="flex items-baseline justify-between gap-3">
+            <h2 class="section-title">Sales Pipeline</h2>
+            <a href="{{ route('sales.dashboard') }}" class="text-sm text-brand-700 hover:text-brand-800 font-medium whitespace-nowrap">Sales dashboard →</a>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
+            @foreach ($stageTiles as $stage => $tile)
+                <x-stat-tile :label="\App\Support\SalesPipeline::STAGES[$stage]" :icon="$tile['icon']" :tone="$tile['tone']" :value="number_format($opportunitiesByStage[$stage] ?? 0)" :hint="$tile['hint']" :href="route('pipeline.index', ['stage' => $stage])" />
+            @endforeach
+            <x-stat-tile label="Closing" icon="circle-check" tone="rose"
+                :value="number_format($opportunitiesByStage[\App\Support\SalesPipeline::CLOSING] ?? 0)"
+                :hint="number_format($opportunitiesWon).' became job orders · '.number_format($opportunitiesDropped).' dropped'"
+                :href="route('pipeline.index', ['stage' => \App\Support\SalesPipeline::CLOSING])" />
+        </div>
+
+        {{-- Execution pipeline: job orders being delivered. --}}
+        <div class="flex items-baseline justify-between gap-3">
+            <h2 class="section-title">Execution Pipeline</h2>
+            <a href="{{ route('lso-execution.index') }}" class="text-sm text-brand-700 hover:text-brand-800 font-medium whitespace-nowrap">Execution dashboard →</a>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
+            <x-stat-tile label="Job orders" icon="document" tone="violet" :value="number_format($execution['count'])" :hint="number_format($jobOrdersAwaitingApproval).' waiting for approval · '.number_format($execution['unassigned']).' for the Head of Operations'" :href="route('execution.index')" />
+            <x-stat-tile label="In progress" icon="refresh" tone="green" :value="number_format($execution['in_progress'])" :hint="number_format($execution['on_hold']).' on hold'" :href="route('execution.index', ['status' => 'in_progress'])" />
+            <x-stat-tile label="Stalled" icon="alert-triangle" tone="rose" :value="number_format($execution['stalled'])" :hint="'No stage movement in '.\App\Support\ExecutionPipeline::STALE_DAYS.'+ days'" :href="route('lso-execution.index')" />
+            <x-stat-tile label="Completed" icon="circle-check" tone="teal" :value="number_format($execution['completed'])" :hint="'Handed to Finance · '.number_format($execution['closed']).' cancelled or returned'" :href="route('execution.index', ['status' => 'completed'])" />
+            <x-stat-tile label="SLA breaches" icon="clock" tone="gold" :value="number_format($execution['sla_breaches'])" :hint="number_format($execution['doc_backlog']).' waiting for a stage document'" :href="route('lso-execution.index')" />
+        </div>
+
+        {{-- Finance pipeline: read only, from payments and revenue Finance confirmed. --}}
+        <div class="flex items-baseline justify-between gap-3">
+            <h2 class="section-title">Finance Pipeline</h2>
+            <a href="{{ route('orders.index') }}" class="text-sm text-brand-700 hover:text-brand-800 font-medium whitespace-nowrap">Orders →</a>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            <x-stat-tile label="Orders" icon="inbox" tone="green" :value="$kes($finance['value'])" :hint="number_format($finance['count']).' order(s) · '.number_format($finance['executed']).' fully paid'.($finance['cancelled'] ? ' · '.number_format($finance['cancelled']).' cancelled not counted' : '')" :href="route('orders.index')" />
+            <x-stat-tile label="Collected" icon="stamp" tone="teal" :value="$kes($finance['received'])" :hint="($finance['pct'] !== null ? $finance['pct'].'%' : '0%').' of the value'" :href="route('lso-execution.index')" />
+            <x-stat-tile label="Balance" icon="building-bank" tone="gold" :value="$kes($finance['balance'])" hint="Still to be collected" :href="route('lso-execution.index')" />
+            <x-stat-tile label="Payment stalled" icon="alert-triangle" tone="rose" :value="number_format($finance['stale'])" :hint="'Issued '.$staleDays.'+ days ago, nothing paid'" :href="route('lso-execution.index')" />
         </div>
 
         <h2 class="section-title">People &amp; RM Operations</h2>
