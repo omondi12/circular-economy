@@ -84,15 +84,23 @@ class SalesExecutionFlowTest extends TestCase
             ->assertSee('Sales Pipeline')->assertSee('Execution Pipeline')->assertSee('Finance Pipeline')
             ->assertSee('1 became job orders · 1 dropped')
             ->assertSee('KES 500,000')
-            ->assertViewHas('opportunitiesWon', 1)
-            ->assertViewHas('opportunitiesDropped', 1);
-
-        $this->assertSame(1, $response->viewData('opportunitiesByStage')[SalesPipeline::CLOSING]);
-        $this->assertSame(1, $response->viewData('opportunitiesByStage')[SalesPipeline::PROSPECTING]);
+            ->assertViewHas('pipeline', fn (array $p) => $p['won'] === 1 && $p['dropped'] === 1 && $p['stages'][SalesPipeline::CLOSING] === 1 && $p['stages'][SalesPipeline::PROSPECTING] === 1);
         $execution = $response->viewData('execution');
         $this->assertSame([2, 1, 1, 1], [$execution['count'], $execution['in_progress'], $execution['stalled'], $execution['completed']]);
         $finance = $response->viewData('finance');
         $this->assertSame([1, 50_000_000, 0, 50_000_000, 1], [$finance['count'], $finance['value'], $finance['received'], $finance['balance'], $finance['stale']]);
+    }
+
+    public function test_each_rm_sees_the_sales_pipeline_of_their_own_clients(): void
+    {
+        $theirs = StateCorporation::create(['name' => 'KenGen', 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $this->otherRm->id]);
+        $theirs->opportunities()->update(['stage' => SalesPipeline::NEGOTIATION]);
+        $this->client->opportunities()->update(['stage' => SalesPipeline::CONTRACTING]);
+
+        $this->actingAs($this->rm)->get(route('rm.dashboard'))->assertOk()->assertSee('My Sales Pipeline')
+            ->assertViewHas('pipeline', fn (array $p) => $p['stages'][SalesPipeline::CONTRACTING] === 1 && $p['stages'][SalesPipeline::NEGOTIATION] === 0 && array_sum($p['stages']) === 1);
+        $this->actingAs($this->otherRm)->get(route('rm.dashboard'))->assertOk()
+            ->assertViewHas('pipeline', fn (array $p) => $p['stages'][SalesPipeline::NEGOTIATION] === 1 && array_sum($p['stages']) === 1);
     }
 
     private function report(array $fields = [])

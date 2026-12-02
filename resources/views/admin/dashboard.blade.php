@@ -20,31 +20,11 @@
         </header>
 
         @php
-            $stageTiles = [
-                \App\Support\SalesPipeline::PROSPECTING => ['icon' => 'search', 'tone' => 'green', 'hint' => 'Finding the contact and need'],
-                \App\Support\SalesPipeline::ENGAGEMENT => ['icon' => 'user', 'tone' => 'teal', 'hint' => 'Talking to the client'],
-                \App\Support\SalesPipeline::PROPOSAL => ['icon' => 'file-text', 'tone' => 'violet', 'hint' => 'Proposal sent, compliance in progress'],
-                \App\Support\SalesPipeline::NEGOTIATION => ['icon' => 'scale', 'tone' => 'gold', 'hint' => 'Agreeing the terms'],
-                \App\Support\SalesPipeline::CONTRACTING => ['icon' => 'stamp', 'tone' => 'teal', 'hint' => 'Award or LSO being secured'],
-            ];
             $kes = fn (int $minor) => 'KES '.number_format($minor / 100);
             $staleDays = \App\Services\FinanceSummary::STALE_DAYS;
         @endphp
 
-        {{-- Sales pipeline: open opportunities at each stage. Closing ends as a job order or dropped. --}}
-        <div class="flex items-baseline justify-between gap-3">
-            <h2 class="section-title">Sales Pipeline</h2>
-            <a href="{{ route('sales.dashboard') }}" class="text-sm text-brand-700 hover:text-brand-800 font-medium whitespace-nowrap">Sales dashboard →</a>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
-            @foreach ($stageTiles as $stage => $tile)
-                <x-stat-tile :label="\App\Support\SalesPipeline::STAGES[$stage]" :icon="$tile['icon']" :tone="$tile['tone']" :value="number_format($opportunitiesByStage[$stage] ?? 0)" :hint="$tile['hint']" :href="route('pipeline.index', ['stage' => $stage])" />
-            @endforeach
-            <x-stat-tile label="Closing" icon="circle-check" tone="rose"
-                :value="number_format($opportunitiesByStage[\App\Support\SalesPipeline::CLOSING] ?? 0)"
-                :hint="number_format($opportunitiesWon).' became job orders · '.number_format($opportunitiesDropped).' dropped'"
-                :href="route('pipeline.index', ['stage' => \App\Support\SalesPipeline::CLOSING])" />
-        </div>
+        <x-sales-pipeline :summary="$pipeline" />
 
         {{-- Execution pipeline: job orders being delivered. --}}
         <div class="flex items-baseline justify-between gap-3">

@@ -18,8 +18,8 @@ use App\Models\StateCorporation;
 use App\Models\User;
 use App\Services\ExecutionDashboard;
 use App\Services\FinanceSummary;
+use App\Services\OpportunityService;
 use App\Support\PhoneNumber;
-use App\Support\SalesPipeline;
 use App\Support\WasteCategories;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -40,7 +40,7 @@ class AdminController extends Controller
      * a supervisor account was seeing every figure exactly like an admin,
      * which this closes). Admins are unrestricted.
      */
-    public function dashboard(ExecutionDashboard $execution, FinanceSummary $finance): View
+    public function dashboard(ExecutionDashboard $execution, FinanceSummary $finance, OpportunityService $opportunities): View
     {
         $viewer = auth()->user();
         $isSupervisor = $viewer->isSupervisor();
@@ -121,9 +121,7 @@ class AdminController extends Controller
             // Sales, execution and finance pipelines (2026-12-02, the boss): the same figures as the sales pipeline,
             // the execution dashboard and its Finance panel. An opportunity at Closing either becomes a job order
             // (won) or is dropped (any other outcome).
-            'opportunitiesByStage' => Opportunity::open()->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage'),
-            'opportunitiesWon' => Opportunity::where('outcome', SalesPipeline::WON)->count(),
-            'opportunitiesDropped' => Opportunity::whereNotNull('outcome')->where('outcome', '!=', SalesPipeline::WON)->count(),
+            'pipeline' => $opportunities->stageSummary(Opportunity::query()),
             'jobOrdersAwaitingApproval' => SalesRequest::pending()->where('type', 'job_order')->count(),
             'execution' => $execution->build(['kind' => '', 'manager_id' => '', 'from' => '', 'to' => ''])['totals'],
             'finance' => $finance->totals($finance->orders()),

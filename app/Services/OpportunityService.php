@@ -40,6 +40,24 @@ class OpportunityService
         };
     }
 
+    /**
+     * The sales pipeline at a glance over these opportunities (2026-12-02, the boss): the open ones at each stage,
+     * and how the closed ones ended: as a job order (won) or dropped (any other outcome).
+     *
+     * @param  Builder<Opportunity>  $opportunities
+     * @return array{stages: array<string, int>, won: int, dropped: int}
+     */
+    public function stageSummary(Builder $opportunities): array
+    {
+        $open = (clone $opportunities)->whereNull('outcome')->toBase()->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage');
+
+        return [
+            'stages' => collect(SalesPipeline::STAGES)->map(fn (string $label, string $stage) => (int) ($open[$stage] ?? 0))->all(),
+            'won' => (clone $opportunities)->where('outcome', SalesPipeline::WON)->count(),
+            'dropped' => (clone $opportunities)->whereNotNull('outcome')->where('outcome', '!=', SalesPipeline::WON)->count(),
+        ];
+    }
+
     public function canSee(User $user, Opportunity $opportunity): bool
     {
         return $user->isAdmin() || $user->isHeadOfSales() || $user->isOfficeAdmin()

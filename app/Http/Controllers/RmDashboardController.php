@@ -10,6 +10,7 @@ use App\Models\LsoLot;
 use App\Models\LsoPayment;
 use App\Models\StateCorporation;
 use App\Services\LotPricingService;
+use App\Services\OpportunityService;
 use App\Support\EntityDirectory;
 use App\Support\WasteCategories;
 use Illuminate\Contracts\View\View;
@@ -30,7 +31,7 @@ use Throwable;
  */
 class RmDashboardController extends Controller
 {
-    public function index(): View
+    public function index(OpportunityService $opportunities): View
     {
         $user = Auth::user();
 
@@ -73,6 +74,8 @@ class RmDashboardController extends Controller
             'byLot' => $byLot,
             'myCommissionMinor' => $myCommissionMinor,
             'assignedStateDepartments' => $user->assignedStateDepartments()->with('parent')->orderBy('name')->get(),
+            // The RM's own sales pipeline: their clients' opportunities only (2026-12-02, the boss)
+            'pipeline' => $opportunities->stageSummary($opportunities->visibleTo($user)),
         ]);
     }
 

@@ -8,8 +8,10 @@ use App\Models\GovernmentEntity;
 use App\Models\JobOrder;
 use App\Models\Lso;
 use App\Models\LsoPayment;
+use App\Models\Opportunity;
 use App\Models\StateCorporation;
 use App\Models\User;
+use App\Support\SalesPipeline;
 use InvalidArgumentException;
 
 /**
@@ -24,7 +26,7 @@ use InvalidArgumentException;
  */
 class Agent360Records
 {
-    public const TYPES = ['reports', 'lsos', 'payments', 'collections', 'clients', 'orders', 'supervisors', 'job_orders'];
+    public const TYPES = ['reports', 'lsos', 'payments', 'collections', 'clients', 'orders', 'supervisors', 'job_orders', 'opportunities'];
 
     /**
      * @return list<array<string, mixed>>
@@ -41,6 +43,7 @@ class Agent360Records
             'clients' => $this->clients(),
             'orders' => $this->orders(),
             'job_orders' => $this->jobOrders(),
+            'opportunities' => $this->opportunities(),
             'supervisors' => $this->supervisors(),
             default => throw new InvalidArgumentException("Unknown record type [{$type}]."),
         };
@@ -167,6 +170,42 @@ class Agent360Records
                     $this->field('stage', 'Execution stage', $j->stageLabel()),
                     $this->field('execution_manager', 'Execution Manager', $j->executionManager?->name ?? ($j->isAccepted() ? null : 'Waiting for the Head of Operations')),
                     $this->field('value', 'Value', self::kes((int) $j->value_minor), 'money'),
+                ],
+            );
+        })->values()->all();
+    }
+
+    /**
+     * The sales pipeline (2026-12-02, the boss: each RM sees the pipeline of their own clients, in Agent 360 too): every
+     * opportunity under the RM who covers its client. The status is the stage while it is open; a closed one became a
+     * job order or was dropped. Ids are "op-…"; client_id is the clients record ("sc-…" or "ge-…").
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function opportunities(): array
+    {
+        return Opportunity::query()->with(Opportunity::listRelations())->orderBy('id')->get()->map(function (Opportunity $o) {
+            $client = $o->client();
+            $outcome = match (true) {
+                $o->outcome === null => null,
+                $o->outcome === SalesPipeline::WON => 'Became a job order',
+                default => 'Dropped',
+            };
+
+            return $this->record(
+                id: 'op-'.$o->id,
+                agentId: $o->ownerRmId(),
+                date: ($o->stage_changed_at ?? $o->created_at)?->toDateString(),
+                title: $client?->name ?? 'Client removed',
+                status: $outcome ?? SalesPipeline::STAGES[$o->stage] ?? $o->stage,
+                amount: $o->estimated_value_minor ? self::kes((int) $o->estimated_value_minor) : null,
+                county: $client instanceof StateCorporation ? self::countyOf($client) : null,
+                fields: [
+                    $this->field('stage', 'Stage', SalesPipeline::STAGES[$o->stage] ?? $o->stage),
+                    $this->field('outcome', 'Outcome', $outcome ? $outcome.' ('.(SalesPipeline::OUTCOMES[$o->outcome] ?? $o->outcome).')' : null),
+                    $this->field('client_id', 'Client id', $o->state_corporation_id ? 'sc-'.$o->state_corporation_id : ($o->government_entity_id ? 'ge-'.$o->government_entity_id : null)),
+                    $this->field('lot', 'Lot', SalesPipeline::LOTS[(int) $o->lot] ?? null),
+                    $this->field('status', 'Status', $o->outcome === null ? (SalesPipeline::STATUSES[$o->status] ?? null) : null),
                 ],
             );
         })->values()->all();

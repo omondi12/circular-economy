@@ -9,6 +9,7 @@ use App\Models\JobOrder;
 use App\Models\StateCorporation;
 use App\Models\SupervisorCounty;
 use App\Models\User;
+use App\Support\SalesPipeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -233,5 +234,19 @@ class Agent360ApiTest extends TestCase
         $this->assertSame(['jo-1', (string) $rm->id, 'Kenyatta University', '500000.00'], [$row['id'], $row['agent_id'], $row['title'], $row['amount']]);
         $fields = collect($row['fields'])->pluck('value', 'key');
         $this->assertSame(['JO-2026-0001', 'sc-'.$client->id, 'University'], [$fields['number'], $fields['client_id'], $fields['category']]);
+    }
+
+    public function test_opportunities_are_sent_under_the_clients_rm_with_their_stage(): void
+    {
+        $rm = $this->makeRm();
+        $open = StateCorporation::create(['name' => 'Kenyatta University', 'classification' => 'University', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $rm->id]);
+        $won = StateCorporation::create(['name' => 'KenGen', 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $rm->id]);
+        $open->opportunities()->update(['stage' => SalesPipeline::NEGOTIATION]);
+        $won->opportunities()->update(['stage' => SalesPipeline::CLOSING, 'outcome' => SalesPipeline::WON]);
+
+        $rows = collect($this->getJson('/api/agent360/v1/agents/records?type=opportunities', $this->headers)->assertOk()->json('data'))->keyBy('title');
+        $this->assertSame([(string) $rm->id, 'Negotiation'], [$rows['Kenyatta University']['agent_id'], $rows['Kenyatta University']['status']]);
+        $this->assertSame('Became a job order', $rows['KenGen']['status']);
+        $this->assertSame('sc-'.$open->id, collect($rows['Kenyatta University']['fields'])->firstWhere('key', 'client_id')['value']);
     }
 }

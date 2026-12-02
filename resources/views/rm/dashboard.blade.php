@@ -58,6 +58,8 @@
             </div>
         @endif
 
+        <x-sales-pipeline :summary="$pipeline" title="My Sales Pipeline" />
+
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
             <x-stat-tile label="My Submissions" :value="number_format($totalSubmissions)" icon="document" tone="green" />
             <x-stat-tile label="My Commission Earned" :value="'KES '.number_format($myCommissionMinor / 100)" hint="10% of Westport's confirmed revenue, Lot 1 + Lot 2" icon="stamp" tone="violet" />
