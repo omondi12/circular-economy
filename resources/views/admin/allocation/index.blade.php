@@ -17,7 +17,7 @@
     />
 
     <div class="inline-flex flex-wrap rounded-lg border border-border bg-white p-1 text-sm mb-6">
-        @foreach (['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'clients' => 'Clients', 'supervisors' => 'Supervisors', 'allocation' => 'Areas & rules'] as $key => $label)
+        @foreach (['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients', 'supervisors' => 'Supervisors', 'allocation' => 'Areas & rules'] as $key => $label)
             <a href="{{ $key === 'allocation' ? route('admin.allocation.index') : route('admin.assign-rms', ['view' => $key]) }}"
                 @class(['px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap', 'bg-brand-700 text-white' => $key === 'allocation', 'text-ink-faint hover:text-ink' => $key !== 'allocation'])>{{ $label }}</a>
         @endforeach
@@ -40,6 +40,12 @@
         <x-stat-tile label="Counties without a supervisor" icon="building-community" tone="teal" :value="number_format($check['counties_without_area']->count())" :hint="'Of '.$counties->count().' counties'" />
         <x-stat-tile label="Clients nobody covers" icon="inbox" tone="violet" :value="number_format($check['unassigned']->count())" :hint="$check['no_supervisor']->count().' RMs are in no supervisor\'s team'" />
     </div>
+    @if ($unallocated->sum() > 0)
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
+            <span><strong>{{ number_format($unallocated->sum()) }} accounts have no working RM</strong>, government bodies included: {{ $unallocated->map(fn ($n, $k) => $k.' '.number_format($n))->join(' · ') }}.</span>
+            <a href="{{ route('admin.allocation.random') }}" class="btn btn-primary">Allocate them at random</a>
+        </div>
+    @endif
     @if ($breaks === 0)
         <p class="mb-8 rounded-lg bg-success-bg px-4 py-3 text-sm text-success">Every rule is met.</p>
     @endif

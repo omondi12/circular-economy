@@ -216,6 +216,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervis
     Route::post('/assign-rms/ministries/distribute', [AdminController::class, 'distributeMinistries'])->name('assign-rms.ministries.distribute');
     Route::post('/assign-rms/ministries/{ministry}', [AdminController::class, 'assignMinistryRm'])->name('assign-rms.ministries.update');
     Route::post('/assign-rms/state-departments/{stateDepartment}', [AdminController::class, 'assignStateDepartmentRm'])->name('assign-rms.state-departments.update');
+    Route::post('/assign-rms/institutions/{institution}', [AdminController::class, 'assignInstitutionRm'])->name('assign-rms.institutions.update');
     Route::post('/assign-rms/state-departments/{stateDepartment}/contact', [AdminController::class, 'updateStateDepartmentContact'])->name('assign-rms.state-departments.contact');
     Route::post('/assign-rms/clients', [AdminController::class, 'storeClient'])->name('assign-rms.clients.store');
     Route::delete('/assign-rms/clients/{stateCorporation}', [AdminController::class, 'destroyClient'])->name('assign-rms.clients.destroy');
@@ -239,6 +240,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervis
     Route::post('/allocation/areas', [RmAllocationController::class, 'saveAreas'])->name('allocation.areas');
     Route::get('/allocation/balance/{supervisor}', [RmAllocationController::class, 'balance'])->name('allocation.balance');
     Route::post('/allocation/balance/{supervisor}', [RmAllocationController::class, 'applyBalance'])->name('allocation.balance.apply');
+    Route::get('/allocation/random', [RmAllocationController::class, 'random'])->name('allocation.random');
+    Route::post('/allocation/random', [RmAllocationController::class, 'applyRandom'])->name('allocation.random.apply');
 
     // Lot 2 service orders (the client's order and its scanned document); attaching is checked in the controller
     Route::get('/service-orders/create', [ServiceOrderController::class, 'create'])->name('service-orders.create');

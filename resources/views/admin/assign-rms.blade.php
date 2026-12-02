@@ -8,7 +8,7 @@
         />
 
         <div class="inline-flex flex-wrap rounded-lg border border-border bg-white p-1 text-sm mb-6">
-            @foreach ((auth()->user()->isAdmin() || auth()->user()->canAllocateRms() ? ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'clients' => 'Clients', 'supervisors' => 'Supervisors', 'allocation' => 'Areas & rules'] : ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'clients' => 'Clients']) as $key => $label)
+            @foreach ((auth()->user()->isAdmin() || auth()->user()->canAllocateRms() ? ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients', 'supervisors' => 'Supervisors', 'allocation' => 'Areas & rules'] : ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients']) as $key => $label)
                 <a
                     href="{{ $key === 'allocation' ? route('admin.allocation.index') : route('admin.assign-rms', ['view' => $key]) }}"
                     @class([
@@ -153,6 +153,69 @@
                             <tr>
                                 <td colspan="5"><x-empty-state title="No state departments visible to you." /></td>
                             </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        @elseif ($view === 'institutions')
+            <p class="text-sm text-ink-faint mb-4">
+                Institutions are the government bodies under a state department. Each is an account of its own: assign it to the RM who covers it.
+                To give every account with no RM to an RM at once, use <a href="{{ route('admin.allocation.random') }}" class="font-medium text-brand-700">random allocation</a> on Areas &amp; rules.
+            </p>
+
+            <form method="GET" class="mb-4">
+                <input type="hidden" name="view" value="institutions">
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="relative max-w-md flex-1 min-w-[220px]">
+                        <input type="text" name="q" value="{{ $search }}" aria-label="Search institutions by name" placeholder="Search institutions by name…" class="field-control pl-4 pr-24">
+                        <button type="submit" class="btn btn-primary btn-sm absolute right-1.5 top-1/2 -translate-y-1/2">Search</button>
+                    </div>
+                    <select name="status" onchange="this.form.submit()" class="field-control w-auto">
+                        <option value="" @selected(! $status)>All institutions</option>
+                        <option value="assigned" @selected($status === 'assigned')>Assigned only</option>
+                        <option value="unassigned" @selected($status === 'unassigned')>Unassigned only</option>
+                    </select>
+                </div>
+                <p class="mt-2 text-xs text-ink-faint">{{ $institutions->count() }} institution(s){{ $search || $status ? ' match' : '' }} · {{ $institutions->whereNull('assigned_rm_id')->count() }} with no RM.</p>
+            </form>
+
+            <div class="bg-panel border border-border rounded-xl overflow-hidden shadow-sm overflow-x-auto">
+                <table data-stack class="w-full text-sm">
+                    <thead class="bg-brand-50 text-left text-ink-faint">
+                        <tr>
+                            <th class="px-4 py-2 font-medium">Institution</th>
+                            <th class="px-4 py-2 font-medium">State Department</th>
+                            <th class="px-4 py-2 font-medium">Currently Assigned</th>
+                            <th class="px-4 py-2 font-medium">Assign To</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border">
+                        @forelse ($institutions as $institution)
+                            <tr class="hover:bg-panel-muted transition-colors align-top">
+                                <td class="px-4 py-3 font-medium max-w-md" data-label="Institution"><div class="line-clamp-2">{{ $institution->name }}</div></td>
+                                <td class="px-4 py-3 text-ink-faint max-w-xs" data-label="State Department"><div class="line-clamp-2">{{ $institution->parent->name ?? '—' }}</div></td>
+                                <td class="px-4 py-3 text-ink-muted" data-label="Currently Assigned">{{ $institution->assignedRm->name ?? '—' }}</td>
+                                <td class="px-4 py-3" data-label="Assign To">
+                                    <form method="POST" action="{{ route('admin.assign-rms.institutions.update', $institution) }}">
+                                        @csrf
+                                        <select name="assigned_rm_id" onchange="this.form.submit()" class="field-control w-auto">
+                                            <option value="">— Unassigned —</option>
+                                            <optgroup label="Relationship Managers">
+                                                @foreach ($rms as $rm)
+                                                    <option value="{{ $rm->id }}" @selected($institution->assigned_rm_id === $rm->id)>{{ $rm->name }}</option>
+                                                @endforeach
+                                            </optgroup>
+                                            <optgroup label="Supervisors">
+                                                @foreach ($assignableSupervisors as $supervisor)
+                                                    <option value="{{ $supervisor->id }}" @selected($institution->assigned_rm_id === $supervisor->id)>{{ $supervisor->name }}</option>
+                                                @endforeach
+                                            </optgroup>
+                                        </select>
+                                    </form>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="4"><x-empty-state title="No institutions match." /></td></tr>
                         @endforelse
                     </tbody>
                 </table>

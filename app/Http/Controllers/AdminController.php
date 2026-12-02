@@ -415,8 +415,8 @@ class AdminController extends Controller
         $viewer = auth()->user();
 
         $validViews = $viewer->isAdmin() || $viewer->canAllocateRms()
-            ? ['ministries', 'state-departments', 'clients', 'supervisors']
-            : ['ministries', 'state-departments', 'clients'];
+            ? ['ministries', 'state-departments', 'institutions', 'clients', 'supervisors']
+            : ['ministries', 'state-departments', 'institutions', 'clients'];
         $view = $request->string('view')->toString();
         $view = in_array($view, $validViews, true) ? $view : 'ministries';
 
@@ -473,6 +473,26 @@ class AdminController extends Controller
                     ->visibleTo($viewer)
                     ->orderBy('name')
                     ->get(['id', 'name']),
+            ]);
+        }
+
+        // Institutions (2026-12-02): the government bodies under a state department, each its own account
+        if ($view === 'institutions') {
+            $search = $request->string('q')->toString() ?: null;
+            $status = in_array($request->string('status')->toString(), ['assigned', 'unassigned'], true) ? $request->string('status')->toString() : null;
+
+            return view('admin.assign-rms', [
+                'view' => $view,
+                'rms' => $rms,
+                'institutions' => GovernmentEntity::where('level', GovernmentEntity::LEVEL_INSTITUTION)->visibleTo($viewer)
+                    ->with(['assignedRm', 'parent'])
+                    ->when($search, fn ($q, $v) => $q->where('name', 'like', "%{$v}%"))
+                    ->when($status === 'assigned', fn ($q) => $q->whereNotNull('assigned_rm_id'))
+                    ->when($status === 'unassigned', fn ($q) => $q->whereNull('assigned_rm_id'))
+                    ->orderBy('name')->get(),
+                'search' => $search,
+                'status' => $status,
+                'assignableSupervisors' => User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->orderBy('name')->get(),
             ]);
         }
 
@@ -599,6 +619,37 @@ class AdminController extends Controller
         return back()->with('status', $newRm
             ? "{$stateDepartment->name} assigned to {$newRm->name} ({$clientCount} client(s) under it now show them)."
             : "{$stateDepartment->name} unassigned.");
+    }
+
+    /**
+     * Assigns one institution (a government body under a state department) to an RM or a supervisor (2026-12-02):
+     * institutions are accounts of their own, and until now had no way to get an RM.
+     */
+    public function assignInstitutionRm(Request $request, GovernmentEntity $institution): RedirectResponse
+    {
+        abort_unless($institution->level === GovernmentEntity::LEVEL_INSTITUTION, 404);
+
+        $viewer = auth()->user();
+        abort_unless(GovernmentEntity::whereKey($institution->id)->visibleTo($viewer)->exists(), 403);
+
+        $data = $request->validate(['assigned_rm_id' => ['nullable', 'integer', 'exists:users,id']]);
+        $requestedId = $data['assigned_rm_id'] ?? null;
+        $newRm = $requestedId
+            ? User::visibleRmsFor($viewer)->find($requestedId)
+                ?? User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->find($requestedId)
+            : null;
+        abort_if($requestedId && ! $newRm, 403);
+
+        $previousRm = $institution->assignedRm?->name;
+        $institution->update(['assigned_rm_id' => $newRm?->id]);
+
+        AuditLog::record('government_body.rm_assigned', $institution, [
+            'client' => $institution->name,
+            'previous_rm' => $previousRm,
+            'new_rm' => $newRm?->name,
+        ]);
+
+        return back()->with('status', $newRm ? "{$institution->name} assigned to {$newRm->name}." : "{$institution->name} unassigned.");
     }
 
     /**
