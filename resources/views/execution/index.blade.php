@@ -14,6 +14,22 @@
         <button class="btn btn-primary">Filter</button>
     </form>
 
+    @if ($plansToReview->isNotEmpty())
+        <section class="mb-6 rounded-xl border border-border bg-gold-50 p-5">
+            <h2 class="font-medium text-ink">Execution plans to review <span class="text-ink-faint tabular-nums">{{ $plansToReview->count() }}</span></h2>
+            <p class="text-xs text-ink-faint">Sent by the Execution Managers. Approve each one or return it with a comment; its dates become the job order's SLA.</p>
+            <ul class="mt-3 divide-y divide-border text-sm">
+                @foreach ($plansToReview as $plan)
+                    <li class="py-3 flex flex-wrap items-center justify-between gap-3">
+                        <span><a href="{{ route('execution.show', $plan->jobOrder) }}" class="font-medium text-brand-700 hover:underline">{{ $plan->jobOrder->number }}</a> · {{ $plan->jobOrder->client()?->name }}
+                            <span class="block text-xs text-ink-faint">{{ $plan->start_date->format('d M Y') }} to {{ $plan->end_date->format('d M Y') }} · {{ count($plan->milestones) }} milestone(s) · from {{ $plan->submitter?->name ?? '—' }}</span></span>
+                        <a href="{{ route('execution.show', $plan->jobOrder) }}#plan-title" class="btn btn-secondary">Review</a>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     @if ($toAccept->isNotEmpty())
         <section class="mb-6 rounded-xl border border-border bg-gold-50 p-5">
             <h2 class="font-medium text-ink">Waiting for you to accept <span class="text-ink-faint tabular-nums">{{ $toAccept->count() }}</span></h2>

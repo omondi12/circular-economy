@@ -177,6 +177,8 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::post('/execution/job-orders/{jobOrder}/status', [ExecutionController::class, 'status'])->name('execution.status');
     Route::post('/execution/job-orders/{jobOrder}/cancel', [ExecutionController::class, 'requestCancellation'])->name('execution.cancel');
     Route::post('/execution/job-orders/{jobOrder}/next-run', [ExecutionController::class, 'nextRun'])->name('execution.next-run');
+    Route::post('/execution/job-orders/{jobOrder}/plan', [ExecutionController::class, 'savePlan'])->name('execution.plan.save');
+    Route::post('/execution/plans/{plan}/review', [ExecutionController::class, 'reviewPlan'])->name('execution.plan.review');
     Route::post('/execution/job-orders/{jobOrder}/order', [ExecutionController::class, 'registerOrder'])->name('execution.register-order');
     Route::post('/execution/job-orders/{jobOrder}/auction-value', [ExecutionController::class, 'auctionValue'])->name('execution.auction-value');
     Route::post('/execution/job-orders/{jobOrder}/collections', [ExecutionController::class, 'storeCollection'])->name('execution.collections.store');

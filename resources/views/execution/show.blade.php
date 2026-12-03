@@ -43,6 +43,96 @@
         </section>
     @endif
 
+    {{-- Execution plan (2026-12-03, the boss): made by the Execution Manager, reviewed by the Head of Operations; its dates are the SLA --}}
+    @php
+        $plan = $jo->executionPlan;
+        $sla = $jo->slaDates();
+        $planTone = ['submitted' => 'bg-gold-50 text-gold-700', 'approved' => 'bg-brand-50 text-brand-800', 'returned' => 'bg-red-50 text-red-700'];
+        $milestoneRows = collect($plan?->milestones ?? [])->pad(\App\Models\ExecutionPlan::MAX_MILESTONES, ['title' => '', 'due_date' => null]);
+    @endphp
+    <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm" aria-labelledby="plan-title">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="plan-title" class="font-medium text-ink">Execution plan</h2>
+            @if ($plan)
+                <span class="rounded-full px-2 py-0.5 text-xs font-medium {{ $planTone[$plan->status] ?? '' }}">{{ $plan->statusLabel() }}</span>
+            @endif
+        </div>
+
+        @if ($plan)
+            <dl class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div><dt class="text-ink-faint">Client</dt><dd>{{ $client?->name ?? '—' }}</dd></div>
+                <div><dt class="text-ink-faint">Start</dt><dd>{{ $plan->start_date->format('d M Y') }}</dd></div>
+                <div><dt class="text-ink-faint">End</dt><dd>{{ $plan->end_date->format('d M Y') }}</dd></div>
+                <div><dt class="text-ink-faint">SLA</dt><dd>
+                    @if (! $jo->isOpen())
+                        {{ $jo->statusLabel() }}
+                    @elseif ($jo->slaBreached())
+                        <span class="font-medium text-red-700">Breached</span>
+                    @elseif ($plan->start_date->isFuture())
+                        Starts in {{ (int) today()->diffInDays($plan->start_date) }} day(s)
+                    @else
+                        {{ (int) today()->diffInDays($plan->end_date) }} day(s) left
+                    @endif
+                </dd></div>
+                <div style="grid-column: 1 / -1"><dt class="text-ink-faint">Collaboration by</dt><dd>{{ $plan->collaborators ?? '—' }}</dd></div>
+                @if ($plan->notes)<div style="grid-column: 1 / -1"><dt class="text-ink-faint">Notes</dt><dd class="whitespace-pre-line">{{ $plan->notes }}</dd></div>@endif
+                @if ($plan->milestones)
+                    <div style="grid-column: 1 / -1"><dt class="text-ink-faint">Milestones</dt><dd>
+                        <ol class="mt-1 divide-y divide-border">
+                            @foreach ($plan->milestones as $i => $m)
+                                <li class="py-1 flex justify-between gap-3"><span>{{ $i + 1 }}. {{ $m['title'] }}</span>@if ($m['due_date'])<span @class(['tabular-nums whitespace-nowrap', 'text-red-700' => $jo->isOpen() && \Illuminate\Support\Carbon::parse($m['due_date'])->lt(today())])>{{ \Illuminate\Support\Carbon::parse($m['due_date'])->format('d M Y') }}</span>@endif</li>
+                            @endforeach
+                        </ol>
+                    </dd></div>
+                @endif
+                <div class="text-xs text-ink-faint" style="grid-column: 1 / -1">
+                    Sent by {{ $plan->submitter?->name ?? '—' }} on {{ $plan->submitted_at->format('d M Y H:i') }}@if ($plan->reviewed_at) · {{ $plan->status === 'approved' ? 'Approved' : 'Returned' }} by {{ $plan->reviewer?->name ?? '—' }} on {{ $plan->reviewed_at->format('d M Y H:i') }}@endif
+                </div>
+                @if ($plan->review_comment)<div style="grid-column: 1 / -1" class="rounded-lg bg-gold-50 px-3 py-2"><dt class="text-ink-faint">Head of Operations</dt><dd class="whitespace-pre-line">{{ $plan->review_comment }}</dd></div>@endif
+            </dl>
+
+            @if ($canAssign && $plan->isPending())
+                <form method="POST" action="{{ route('execution.plan.review', $plan) }}" class="mt-4 flex flex-wrap items-end gap-3">
+                    @csrf
+                    <div class="flex-1"><label for="plan_comment" class="field-label">Comment (needed to return it)</label><input type="text" id="plan_comment" name="comment" maxlength="2000" class="field-control"></div>
+                    <button name="action" value="approve" class="btn btn-primary">Approve</button>
+                    <button name="action" value="return" class="btn btn-secondary">Return for changes</button>
+                </form>
+            @endif
+        @else
+            <p class="mt-2 text-sm text-ink-muted">No plan yet.{{ $sla['start'] ? ' Until there is one, the SLA is the required start date ('.$sla['start']->format('d M Y').').' : '' }}</p>
+        @endif
+
+        @if ($canUpdate && $jo->isOpen())
+            <details class="mt-4" @if (! $plan || $plan->status === 'returned') open @endif>
+                <summary class="cursor-pointer text-sm font-medium text-brand-700">{{ $plan ? 'Change the plan' : 'Make the execution plan' }}</summary>
+                <form method="POST" action="{{ route('execution.plan.save', $jo) }}" class="mt-3 flex flex-col gap-3">
+                    @csrf
+                    <div><span class="field-label">Client</span><p class="text-sm">{{ $client?->name ?? '—' }}</p></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div><label for="plan_start" class="field-label">Start date</label><input type="date" id="plan_start" name="start_date" required value="{{ old('start_date', $plan?->start_date?->toDateString() ?? $jo->start_date?->toDateString()) }}" class="field-control"></div>
+                        <div><label for="plan_end" class="field-label">End date</label><input type="date" id="plan_end" name="end_date" required value="{{ old('end_date', $plan?->end_date?->toDateString()) }}" class="field-control"></div>
+                    </div>
+                    <div><label for="plan_collaborators" class="field-label">Collaboration by <span class="text-ink-faint">(who will help you)</span></label><input type="text" id="plan_collaborators" name="collaborators" maxlength="500" value="{{ old('collaborators', $plan?->collaborators) }}" class="field-control" placeholder="Name(s)"></div>
+                    <div><label for="plan_notes" class="field-label">Notes</label><textarea id="plan_notes" name="notes" rows="3" maxlength="5000" class="field-control">{{ old('notes', $plan?->notes) }}</textarea></div>
+                    <fieldset class="flex flex-col gap-2">
+                        <legend class="field-label">Milestones <span class="text-ink-faint">(optional, up to {{ \App\Models\ExecutionPlan::MAX_MILESTONES }})</span></legend>
+                        @foreach ($milestoneRows as $i => $m)
+                            <div class="flex flex-wrap gap-2">
+                                <input type="text" name="milestones[{{ $i }}][title]" maxlength="255" value="{{ old('milestones.'.$i.'.title', $m['title']) }}" class="field-control flex-1" placeholder="Milestone {{ $i + 1 }}" aria-label="Milestone {{ $i + 1 }}">
+                                <input type="date" name="milestones[{{ $i }}][due_date]" value="{{ old('milestones.'.$i.'.due_date', $m['due_date']) }}" class="field-control" aria-label="Milestone {{ $i + 1 }} date">
+                            </div>
+                        @endforeach
+                    </fieldset>
+                    @if ($errors->hasAny(['start_date', 'end_date', 'collaborators', 'notes', 'milestones']))
+                        <p class="text-sm text-red-700">{{ $errors->first('start_date') ?: $errors->first('end_date') ?: $errors->first('collaborators') ?: $errors->first('notes') ?: $errors->first('milestones') }}</p>
+                    @endif
+                    <button class="btn btn-primary self-start">Save and send to the Head of Operations</button>
+                </form>
+            </details>
+        @endif
+    </section>
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
         @if ($canAssign && ! $jo->isAccepted() && $jo->isOpen())
             <form method="POST" action="{{ route('execution.accept', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">

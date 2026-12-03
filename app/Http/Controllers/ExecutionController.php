@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ExecutionPlan;
 use App\Models\JobOrder;
 use App\Models\JobOrderStageHistory;
 use App\Models\User;
@@ -44,6 +45,7 @@ class ExecutionController extends Controller
             ->orderBy('created_at')->get();
 
         return view('execution.index', [
+            'plansToReview' => $this->service->canAssign($user) ? ExecutionPlan::where('status', 'submitted')->with(['jobOrder.stateCorporation', 'jobOrder.governmentEntity', 'submitter'])->orderBy('submitted_at')->get() : collect(),
             'toAccept' => $this->service->canAssign($user) ? JobOrder::open()->whereNull('accepted_at')->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager'])->orderBy('created_at')->get() : collect(),
             'jobOrders' => $jobOrders,
             'filters' => $filters,
@@ -55,7 +57,7 @@ class ExecutionController extends Controller
     {
         $user = $request->user();
         abort_unless($this->service->visibleTo($user)->whereKey($jobOrder->id)->exists(), 403);
-        $jobOrder->load(['history.user', 'collections.lsoLot', 'lso', 'serviceOrder', 'rm', 'executionManager', 'opportunity', 'salesRequest', 'parent', 'runs']);
+        $jobOrder->load(['executionPlan.submitter', 'executionPlan.reviewer', 'history.user', 'collections.lsoLot', 'lso', 'serviceOrder', 'rm', 'executionManager', 'opportunity', 'salesRequest', 'parent', 'runs']);
 
         return view('execution.show', [
             'jo' => $jobOrder,
@@ -125,6 +127,33 @@ class ExecutionController extends Controller
         ], $user);
 
         return redirect()->route('approvals.show', $salesRequest)->with('status', 'Cancellation sent for approval.');
+    }
+
+    /**
+     * The Execution Manager saves the execution plan; it goes to the Head of Operations (2026-12-03, the boss).
+     */
+    public function savePlan(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate([
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'collaborators' => ['nullable', 'string', 'max:500'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+            'milestones' => ['nullable', 'array', 'max:'.ExecutionPlan::MAX_MILESTONES],
+            'milestones.*.title' => ['nullable', 'string', 'max:255'],
+            'milestones.*.due_date' => ['nullable', 'date'],
+        ], ['end_date.after_or_equal' => 'The end date cannot be before the start date.']);
+        $this->service->savePlan($jobOrder, $data, $request->user());
+
+        return back()->with('status', 'Execution plan saved and sent to the Head of Operations.');
+    }
+
+    public function reviewPlan(Request $request, ExecutionPlan $plan): RedirectResponse
+    {
+        $data = $request->validate(['action' => ['required', Rule::in(['approve', 'return'])], 'comment' => ['nullable', 'string', 'max:2000']]);
+        $this->service->reviewPlan($plan, $request->user(), $data['action'], $data['comment'] ?? null);
+
+        return back()->with('status', $data['action'] === 'approve' ? 'Execution plan approved.' : 'Execution plan returned to the Execution Manager.');
     }
 
     public function registerOrder(Request $request, JobOrder $jobOrder): RedirectResponse

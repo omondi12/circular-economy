@@ -20,7 +20,7 @@ class ExecutionDashboard
     public function build(array $filters): array
     {
         $jobOrders = JobOrder::query()
-            ->with(['stateCorporation', 'governmentEntity', 'rm.supervisor', 'executionManager', 'history'])->withCount('collections')
+            ->with(['stateCorporation', 'governmentEntity', 'rm.supervisor', 'executionManager', 'history', 'executionPlan'])->withCount('collections')
             ->when($filters['kind'] === OrderBook::SALE, fn ($q) => $q->where('lot', 1))
             ->when($filters['kind'] === OrderBook::DISPOSAL, fn ($q) => $q->where('lot', 2))
             ->when($filters['manager_id'], fn ($q, $v) => $q->where('execution_manager_id', $v))
@@ -64,14 +64,14 @@ class ExecutionDashboard
     }
 
     /**
-     * Past the required start date and still waiting at "Job order received", or stalled.
+     * Past the SLA (JobOrder::slaBreached()): the execution plan's dates, or the required start date before a plan.
      *
      * @param  Collection<int, JobOrder>  $open
      * @return Collection<int, JobOrder>
      */
     private function breaches(Collection $open): Collection
     {
-        return $open->filter(fn (JobOrder $j) => $j->isStalled() || ($j->start_date?->lt(today()) && $j->stage === ExecutionPipeline::RECEIVED));
+        return $open->filter(fn (JobOrder $j) => $j->slaBreached());
     }
 
     /**

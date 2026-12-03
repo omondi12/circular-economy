@@ -12,6 +12,7 @@ use App\Models\Opportunity;
 use App\Models\SalesRequest;
 use App\Models\StateCorporation;
 use App\Models\User;
+use App\Services\ExecutionDashboard;
 use App\Support\SalesPipeline;
 use Database\Seeders\SalesExecutionDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -101,6 +102,44 @@ class SalesExecutionFlowTest extends TestCase
             ->assertViewHas('pipeline', fn (array $p) => $p['stages'][SalesPipeline::CONTRACTING] === 1 && $p['stages'][SalesPipeline::NEGOTIATION] === 0 && array_sum($p['stages']) === 1);
         $this->actingAs($this->otherRm)->get(route('rm.dashboard'))->assertOk()
             ->assertViewHas('pipeline', fn (array $p) => $p['stages'][SalesPipeline::NEGOTIATION] === 1 && array_sum($p['stages']) === 1);
+    }
+
+    public function test_the_execution_manager_plans_a_job_order_and_the_head_of_operations_reviews_it(): void
+    {
+        $jo = JobOrder::create(['number' => 'JO-2026-0001', 'state_corporation_id' => $this->client->id, 'lot' => 2, 'rm_id' => $this->rm->id, 'execution_manager_id' => $this->manager->id,
+            'stage' => 'received', 'status' => 'in_progress', 'value_minor' => 100, 'start_date' => today()->subDays(3), 'stage_changed_at' => now(), 'accepted_at' => now()]);
+        $this->assertTrue($jo->slaBreached()); // before a plan: past the required start date, still at "received"
+
+        $plan = fn (array $extra = []) => ['start_date' => today()->addDay()->toDateString(), 'end_date' => today()->addDays(20)->toDateString(), 'collaborators' => 'Peter Otieno',
+            'notes' => 'Two trucks on day one', 'milestones' => [['title' => 'Site visit', 'due_date' => today()->addDays(2)->toDateString()], ['title' => 'Loading', 'due_date' => ''], ['title' => '', 'due_date' => ''], ['title' => '', 'due_date' => ''], ['title' => '', 'due_date' => '']], ...$extra];
+
+        $this->actingAs($this->otherRm)->post(route('execution.plan.save', $jo), $plan())->assertForbidden();
+        $this->actingAs($this->manager)->get(route('execution.show', $jo))->assertOk()->assertSee('Make the execution plan')->assertSee('Kenya Power');
+        $this->actingAs($this->manager)->post(route('execution.plan.save', $jo), $plan(['end_date' => today()->toDateString()]))->assertSessionHasErrors('end_date');
+        $this->actingAs($this->manager)->post(route('execution.plan.save', $jo), $plan())->assertSessionHasNoErrors();
+
+        $saved = $jo->executionPlan()->sole();
+        $this->assertSame(['submitted', 'Peter Otieno', 2], [$saved->status, $saved->collaborators, count($saved->milestones)]);
+        $this->assertNull($saved->milestones[1]['due_date']);
+        $this->assertFalse($jo->fresh()->slaBreached()); // the plan's dates are the SLA now
+
+        // To the Head of Operations
+        $this->actingAs($this->headOfOps)->get(route('execution.index'))->assertOk()->assertSee('Execution plans to review')->assertSee('JO-2026-0001');
+        $this->actingAs($this->manager)->post(route('execution.plan.review', $saved), ['action' => 'approve'])->assertForbidden();
+        $this->actingAs($this->headOfOps)->post(route('execution.plan.review', $saved), ['action' => 'return'])->assertSessionHasErrors('comment');
+        $this->actingAs($this->headOfOps)->post(route('execution.plan.review', $saved), ['action' => 'return', 'comment' => 'Add the weighbridge step'])->assertSessionHasNoErrors();
+        $this->assertSame('returned', $saved->fresh()->status);
+
+        $this->actingAs($this->manager)->post(route('execution.plan.save', $jo), $plan(['notes' => 'With the weighbridge step']))->assertSessionHasNoErrors();
+        $this->assertSame(['submitted', null], [$saved->fresh()->status, $saved->fresh()->review_comment]);
+        $this->actingAs($this->headOfOps)->post(route('execution.plan.review', $saved), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->assertSame('approved', $saved->fresh()->status);
+        $this->actingAs($this->headOfOps)->post(route('execution.plan.review', $saved), ['action' => 'approve'])->assertSessionHasErrors('action');
+
+        // Past the plan's end date and still open: an SLA breach on the dashboard
+        $saved->update(['start_date' => today()->subDays(10), 'end_date' => today()->subDay()]);
+        $this->assertTrue($jo->fresh()->slaBreached());
+        $this->assertSame(1, app(ExecutionDashboard::class)->build(['kind' => '', 'manager_id' => '', 'from' => '', 'to' => ''])['totals']['sla_breaches']);
     }
 
     private function report(array $fields = [])

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\Collection;
+use App\Models\ExecutionPlan;
 use App\Models\GovernmentEntity;
 use App\Models\JobOrder;
 use App\Models\Lso;
@@ -387,6 +388,67 @@ class ExecutionService
             'document_original_filename' => $document?->getClientOriginalName(),
             'created_at' => now(),
         ]);
+    }
+
+    /**
+     * The Execution Manager saves the job order's execution plan (2026-12-03, the boss); it goes to the Head of
+     * Operations. Saving it again (after a return, or to change an approved plan) sends it back for review.
+     *
+     * @param  array{start_date: string, end_date: string, collaborators?: ?string, notes?: ?string, milestones?: list<array{title?: ?string, due_date?: ?string}>}  $data
+     */
+    public function savePlan(JobOrder $jobOrder, array $data, User $actor): ExecutionPlan
+    {
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager plans it.');
+        if (! $jobOrder->isOpen()) {
+            throw ValidationException::withMessages(['start_date' => 'This job order is closed.']);
+        }
+
+        $milestones = collect($data['milestones'] ?? [])
+            ->map(fn (array $m) => ['title' => trim((string) ($m['title'] ?? '')), 'due_date' => ($m['due_date'] ?? null) ?: null])
+            ->filter(fn (array $m) => $m['title'] !== '')
+            ->take(ExecutionPlan::MAX_MILESTONES)->values()->all();
+
+        $plan = ExecutionPlan::updateOrCreate(['job_order_id' => $jobOrder->id], [
+            'start_date' => $data['start_date'],
+            'end_date' => $data['end_date'],
+            'collaborators' => trim((string) ($data['collaborators'] ?? '')) ?: null,
+            'notes' => trim((string) ($data['notes'] ?? '')) ?: null,
+            'milestones' => $milestones,
+            'status' => 'submitted',
+            'submitted_by' => $actor->id,
+            'submitted_at' => now(),
+            'reviewed_by' => null,
+            'reviewed_at' => null,
+            'review_comment' => null,
+        ]);
+
+        AuditLog::record($plan->wasRecentlyCreated ? 'execution_plan.submitted' : 'execution_plan.resubmitted', $jobOrder, [
+            'number' => $jobOrder->number, 'start' => $data['start_date'], 'end' => $data['end_date'], 'milestones' => count($milestones),
+        ]);
+
+        return $plan;
+    }
+
+    /**
+     * The Head of Operations approves the plan or returns it with a comment.
+     */
+    public function reviewPlan(ExecutionPlan $plan, User $actor, string $action, ?string $comment): void
+    {
+        $this->authorize($this->canAssign($actor), 'Only the Head of Operations reviews execution plans.');
+        if (! $plan->isPending()) {
+            throw ValidationException::withMessages(['action' => 'This plan has already been reviewed.']);
+        }
+        if ($action === 'return' && trim((string) $comment) === '') {
+            throw ValidationException::withMessages(['comment' => 'Say what needs to change.']);
+        }
+
+        $plan->update([
+            'status' => $action === 'approve' ? 'approved' : 'returned',
+            'reviewed_by' => $actor->id,
+            'reviewed_at' => now(),
+            'review_comment' => trim((string) $comment) ?: null,
+        ]);
+        AuditLog::record('execution_plan.'.($action === 'approve' ? 'approved' : 'returned'), $plan->jobOrder, ['number' => $plan->jobOrder->number, 'comment' => $plan->review_comment]);
     }
 
     private function authorize(bool $allowed, string $message): void

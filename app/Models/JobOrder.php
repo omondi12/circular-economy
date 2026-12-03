@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
 /**
  * A job order (2026-11-30): what an approved Job Order Form hands from Sales to Execution. Execution Managers move it
@@ -87,6 +89,11 @@ class JobOrder extends Model
         return $this->hasMany(Collection::class);
     }
 
+    public function executionPlan(): HasOne
+    {
+        return $this->hasOne(ExecutionPlan::class);
+    }
+
     public function history(): HasMany
     {
         return $this->hasMany(JobOrderStageHistory::class)->orderBy('created_at')->orderBy('id');
@@ -146,6 +153,35 @@ class JobOrder extends Model
     public function isStalled(): bool
     {
         return $this->status === 'in_progress' && ($this->stage_changed_at ?? $this->created_at)->lt(now()->subDays(ExecutionPipeline::STALE_DAYS));
+    }
+
+    /**
+     * The SLA (2026-12-03, the boss): the execution plan's start and end dates when there is a plan, otherwise the
+     * job order form's required start date (no end).
+     *
+     * @return array{start: ?Carbon, end: ?Carbon}
+     */
+    public function slaDates(): array
+    {
+        $plan = $this->executionPlan;
+
+        return $plan ? ['start' => $plan->start_date, 'end' => $plan->end_date] : ['start' => $this->start_date, 'end' => null];
+    }
+
+    /**
+     * Open and past its SLA: stalled, still at "Job order received" after the start date, or not finished by the end
+     * date.
+     */
+    public function slaBreached(): bool
+    {
+        if (! $this->isOpen()) {
+            return false;
+        }
+        ['start' => $start, 'end' => $end] = $this->slaDates();
+
+        return $this->isStalled()
+            || ($start?->lt(today()) && $this->stage === ExecutionPipeline::RECEIVED)
+            || (bool) $end?->lt(today());
     }
 
     public function daysInStage(): int
