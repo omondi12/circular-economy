@@ -35,6 +35,20 @@
             </div>
         </header>
 
+        @if ($chairmanComments->isNotEmpty())
+            <section class="mb-6 rounded-xl border border-border bg-gold-50 p-5" aria-labelledby="chairman-title">
+                <h2 id="chairman-title" class="text-sm font-semibold uppercase tracking-wide text-ink-muted">Chairman's comments</h2>
+                <ul class="mt-3 divide-y divide-border text-sm">
+                    @foreach ($chairmanComments as $comment)
+                        <li class="py-3">
+                            <p class="whitespace-pre-line text-ink">{{ $comment->body }}</p>
+                            <p class="mt-1 text-xs text-ink-faint">{{ $comment->author?->name ?? 'Management' }} · {{ $comment->created_at->format('d M Y H:i') }}@if (! $comment->read_at) · <span class="font-medium text-gold-700">New</span>@endif</p>
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+
         @if ($assignedStateDepartments->isNotEmpty())
             <div class="bg-panel border border-border rounded-xl overflow-hidden shadow-sm mb-6">
                 <div class="px-5 py-4 border-b border-border">

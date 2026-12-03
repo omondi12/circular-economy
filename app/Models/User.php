@@ -492,6 +492,14 @@ class User extends Authenticatable
      *
      * @return array<int, array{label: string, route: string, pattern: string}>
      */
+    /**
+     * Chairman's comments on RM accounts are written by an admin or the Head of Operations (2026-12-03, the boss).
+     */
+    public function canWriteChairmanComments(): bool
+    {
+        return $this->isAdmin() || $this->isHeadOfOperations();
+    }
+
     public function navLinks(): array
     {
         return match (true) {
@@ -535,6 +543,7 @@ class User extends Authenticatable
             $this->isManagementStaff() => [
                 ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
                 ['label' => 'Execution Dashboard', 'route' => 'lso-execution.index', 'pattern' => 'lso-execution.index'],
+                ...($this->isHeadOfOperations() ? [['label' => "Chairman's Comments", 'route' => 'admin.chairman-comments.index', 'pattern' => 'admin.chairman-comments.*']] : []),
                 ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
                 ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
                 ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],
@@ -559,6 +568,7 @@ class User extends Authenticatable
                 ['label' => 'Nawiri Treasury', 'route' => 'admin.nawiri-treasury.edit', 'pattern' => 'admin.nawiri-treasury.*'],
                 ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
                 ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
+                ...($this->isAdmin() ? [['label' => "Chairman's Comments", 'route' => 'admin.chairman-comments.index', 'pattern' => 'admin.chairman-comments.*']] : []),
                 ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
                 // The approval-page link above isn't their own submission
                 // form - both roles can submit their own request too (see

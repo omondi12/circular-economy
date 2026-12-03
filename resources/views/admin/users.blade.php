@@ -61,6 +61,9 @@
                                     <a href="{{ route('admin.users.edit', $user) }}" class="text-xs font-medium text-brand-700 hover:text-brand-800">
                                         Edit
                                     </a>
+                                    @if ($user->isRm() && auth()->user()->canWriteChairmanComments())
+                                        <a href="{{ route('admin.chairman-comments.index', ['rm' => $user->id]) }}" class="text-xs font-medium text-brand-700 hover:text-brand-800">Comment</a>
+                                    @endif
                                     <form method="POST" action="{{ route('admin.users.toggle', $user) }}">
                                         @csrf
                                         <button type="submit" class="text-xs font-medium {{ $user->is_active ? 'text-danger hover:text-danger' : 'text-brand-700 hover:text-brand-800' }}">

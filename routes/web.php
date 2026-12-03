@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ChairmanCommentController;
 use App\Http\Controllers\ClientReportController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\DashboardController;
@@ -205,6 +206,9 @@ Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,execution_manager,office_admin,head_of_operations'])->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::get('/users', [AdminController::class, 'users'])->name('users');
+    Route::get('/chairmans-comments', [ChairmanCommentController::class, 'index'])->name('chairman-comments.index');
+    Route::post('/chairmans-comments', [ChairmanCommentController::class, 'store'])->name('chairman-comments.store');
+    Route::delete('/chairmans-comments/{comment}', [ChairmanCommentController::class, 'destroy'])->name('chairman-comments.destroy');
     Route::get('/users/create', [AdminController::class, 'createUser'])->name('users.create');
     Route::post('/users', [AdminController::class, 'storeUser'])->name('users.store');
     Route::get('/users/{user}/edit', [AdminController::class, 'editUser'])->name('users.edit');

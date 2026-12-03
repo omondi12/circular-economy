@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\ChairmanComment;
 use App\Models\Collection;
 use App\Models\GovernmentEntity;
 use App\Models\Lso;
@@ -67,7 +68,12 @@ class RmDashboardController extends Controller
 
         $myCommissionMinor = $lot1CommissionMinor + $lot2CommissionMinor;
 
+        // Chairman's comments on their account (2026-12-03, the boss), newest first; the new ones are marked read once shown
+        $chairmanComments = ChairmanComment::where('rm_id', $user->id)->with('author:id,name')->latest()->limit(10)->get();
+        ChairmanComment::where('rm_id', $user->id)->whereNull('read_at')->update(['read_at' => now()]);
+
         return view('rm.dashboard', [
+            'chairmanComments' => $chairmanComments,
             'submissions' => $submissions,
             'totalSubmissions' => $totalSubmissions,
             'totalQuantity' => $totalQuantity,
