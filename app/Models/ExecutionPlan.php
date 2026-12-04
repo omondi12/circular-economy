@@ -18,6 +18,9 @@ class ExecutionPlan extends Model
 
     public const STATUSES = ['submitted' => 'Waiting for the Head of Operations', 'approved' => 'Approved', 'returned' => 'Returned for changes'];
 
+    /** @var array<string, mixed> */
+    protected $attributes = ['milestones' => '[]', 'status' => 'submitted'];
+
     protected $fillable = [
         'job_order_id', 'start_date', 'end_date', 'collaborators', 'notes', 'milestones', 'status',
         'submitted_by', 'submitted_at', 'reviewed_by', 'reviewed_at', 'review_comment',

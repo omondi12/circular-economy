@@ -21,7 +21,7 @@ return new class extends Migration
             $table->date('end_date');
             $table->string('collaborators', 500)->nullable();
             $table->text('notes')->nullable();
-            $table->jsonb('milestones')->default('[]');
+            $table->jsonb('milestones'); // no DB default: MySQL rejects defaults on JSON columns; the model defaults it to []
             $table->string('status', 20)->default('submitted');
             $table->foreignId('submitted_by')->constrained('users');
             $table->timestamp('submitted_at');
