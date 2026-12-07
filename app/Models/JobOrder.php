@@ -210,12 +210,17 @@ class JobOrder extends Model
         return $query->where('status', 'returned_to_sales')->whereNull('accepted_at');
     }
 
+    /**
+     * The next job order number for this year: JO-2026-00001, JO-2026-00002, ... (5 digits since 2026-12-07, per the
+     * boss). Repeat runs (JO-2026-00001-R2) are skipped so they never set the sequence.
+     */
     public static function nextNumber(): string
     {
         $year = now()->year;
-        $last = static::query()->where('number', 'like', "JO-{$year}-%")->orderByDesc('id')->value('number');
-        $sequence = $last ? ((int) substr($last, -4)) + 1 : 1;
+        $sequence = static::query()->where('number', 'like', "JO-{$year}-%")->pluck('number')
+            ->map(fn (string $number) => preg_match('/^JO-\d{4}-(\d+)$/', $number, $m) ? (int) $m[1] : 0)
+            ->max() ?? 0;
 
-        return sprintf('JO-%d-%04d', $year, $sequence);
+        return sprintf('JO-%d-%05d', $year, $sequence + 1);
     }
 }
