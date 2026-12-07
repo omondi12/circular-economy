@@ -6,6 +6,7 @@ use App\Models\ClientReport;
 use App\Models\Contact;
 use App\Models\GovernmentEntity;
 use App\Models\JobOrder;
+use App\Models\JobOrderAsk;
 use App\Models\Lso;
 use App\Models\LsoLot;
 use App\Models\Opportunity;
@@ -178,28 +179,30 @@ class SalesExecutionFlowTest extends TestCase
         $this->assertSame([SalesPipeline::CLOSING, 'rm'], [$o->stage, $o->history->last()->source]);
         $this->actingAs($this->otherRm)->post(route('pipeline.move', $o), ['stage' => SalesPipeline::NEGOTIATION, 'note' => 'Not my client'])->assertForbidden();
 
-        // Job Order Form: Lot 1 carries no value
-        $this->actingAs($this->otherRm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertForbidden();
-        $this->actingAs($this->rm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertOk()->assertSee('Asset or waste types');
-        $this->actingAs($this->rm)->post(route('approvals.store'), [
-            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => '12 old vehicles and scrap metal', 'location' => 'Stima Plaza',
+        // Job Order Form: the Sales Admin fills it (RMs ask them); Lot 1 carries no value but brings its LSO
+        $this->actingAs($this->rm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertForbidden();
+        $this->actingAs($this->salesAdmin)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertOk()->assertSee('Asset or waste types')->assertSee('LSO document');
+        $fields = ['type' => 'job_order', 'opportunity_id' => $o->id, 'items' => '12 old vehicles and scrap metal', 'location' => 'Stima Plaza',
             'site_contact' => 'Jane 0712345678', 'value' => 999, 'reference' => 'KPLC/LSO/001', 'reference_date' => today()->toDateString(),
-            'rm_comments' => 'Award letter received this week', 'attachment' => UploadedFile::fake()->create('award.pdf', 10),
-        ])->assertSessionHasNoErrors();
+            'rm_comments' => 'Award letter received this week'];
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), $fields)->assertSessionHasErrors('lso_amount');
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [...$fields, 'lso_amount' => 1_500_000])->assertSessionHasErrors('lso_document');
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [...$fields, 'lso_amount' => 1_500_000, 'lso_document' => UploadedFile::fake()->create('lso.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors();
         $request = SalesRequest::sole();
-        $this->assertSame(['submitted', 0], [$request->status, $request->data['value']]);
+        $this->assertSame(['supervisor_approved', 0, $this->rm->id, $this->salesAdmin->id], [$request->status, $request->data['value'], $request->rm_id, $request->submitted_by]);
 
-        // Supervisor, then Head of Sales; the RM can't approve, the Head of Sales can't jump the supervisor
+        // Straight to the Head of Sales; the RM sees it under their client but can't approve
+        $this->actingAs($this->rm)->get(route('approvals.show', $request))->assertOk();
         $this->actingAs($this->rm)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
-        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
-        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
-        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
 
+        // The job order counts for the client's RM, and its LSO is recorded under them
         $jobOrder = JobOrder::sole();
         $this->assertSame(['received', 'in_progress', 1, 0, $this->rm->id], [$jobOrder->stage, $jobOrder->status, $jobOrder->lot, $jobOrder->value_minor, $jobOrder->rm_id]);
         $this->assertSame(SalesPipeline::WON, $o->fresh()->outcome);
-        $this->assertSame(['submit', 'approve', 'approve', 'approve'], $request->fresh()->steps->pluck('action')->all());
+        $this->assertSame(['submit', 'approve'], $request->fresh()->steps->pluck('action')->all());
+        $lso = Lso::sole();
+        $this->assertSame(['KPLC/LSO/001', 150_000_000, $this->rm->id, $this->client->id, $lso->id], [$lso->reference_number, $lso->original_amount_minor, $lso->user_id, $lso->state_corporation_id, $jobOrder->lso_id]);
 
         // Execution: the Head of Execution assigns; only the assigned Execution Manager updates
         $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertForbidden();
@@ -207,13 +210,11 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasNoErrors();
         $this->assertSame('assessment', $jobOrder->fresh()->stage);
 
-        // Assessment needs its report; LSO registered needs the LSO; the auction needs its value
+        // Assessment needs its report; the auction needs its value
         $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder), ['note' => 'Done'])->assertSessionHasErrors('stage');
         $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder), ['document' => UploadedFile::fake()->create('assessment.pdf', 10)])->assertSessionHasNoErrors();
-        $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasErrors('stage');
-        $this->actingAs($this->manager)->post(route('execution.register-order', $jobOrder), ['reference' => 'KPLC/LSO/001', 'order_date' => today()->toDateString(), 'document' => UploadedFile::fake()->create('lso.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors();
-        $lso = Lso::sole();
-        $this->assertSame([0, $this->rm->id, $this->client->id], [$lso->original_amount_minor, $lso->user_id, $lso->state_corporation_id]);
+        // The LSO came with the job order: nothing to register again, and the LSO stage is already met
+        $this->actingAs($this->manager)->post(route('execution.register-order', $jobOrder), ['reference' => 'KPLC/LSO/001', 'order_date' => today()->toDateString(), 'document' => UploadedFile::fake()->create('lso.pdf', 10, 'application/pdf')])->assertSessionHasErrors('reference');
 
         // The collection is recorded by the Execution Manager and credited to the RM
         $this->actingAs($this->manager)->post(route('execution.collections.store', $jobOrder), [
@@ -317,11 +318,9 @@ class SalesExecutionFlowTest extends TestCase
         $o->update(['stage' => SalesPipeline::CLOSING, 'lot' => 2]);
         $fields = ['type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'Infectious medical waste', 'location' => 'Othaya', 'site_contact' => 'Gideon 0724629641', 'reference' => '0044', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Monthly collections agreed', 'planned_collections' => 6];
 
-        $this->actingAs($this->rm)->post(route('approvals.store'), $fields)->assertSessionHasErrors('value');
-        $this->actingAs($this->rm)->post(route('approvals.store'), [...$fields, 'value' => 3_864_000])->assertSessionHasNoErrors();
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), $fields)->assertSessionHasErrors('value');
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [...$fields, 'value' => 3_864_000])->assertSessionHasNoErrors();
         $request = SalesRequest::sole();
-        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
-        $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors(); // as the Sales Admin
         $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors(); // as the Head of Sales
         $job = JobOrder::sole();
         $this->assertSame($this->manager->id, $job->execution_manager_id); // proposed automatically
@@ -431,29 +430,44 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->headOfSales)->get(route('pipeline.index', ['flag' => 'qualified', 'view' => 'list']))->assertOk()->assertSee('Kenya Power');
     }
 
-    public function test_an_rm_opens_the_job_order_form_for_any_client_with_attachments_and_the_head_of_operations_accepts_it(): void
+    public function test_an_rm_asks_the_sales_admin_who_fills_the_job_order_and_the_head_of_execution_accepts_it(): void
     {
         $other = User::factory()->create(['role' => User::ROLE_EXECUTION_MANAGER, 'name' => 'Joy Gathoni', 'phone_number' => '254700001998']);
         JobOrder::create(['number' => 'JO-2026-0100', 'lot' => 1, 'stage' => 'assessment', 'status' => 'in_progress', 'execution_manager_id' => $this->manager->id, 'accepted_at' => now(), 'stage_changed_at' => now()]);
 
-        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertOk()->assertSee('Kenya Power')->assertSee('Open the Job Order Form');
-        $this->actingAs($this->otherRm)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 2])->assertForbidden();
-        $this->actingAs($this->rm)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 2])->assertRedirect();
+        // The RM can no longer open the form: they ask the Sales Admin, for their own clients only
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertOk()->assertSee('Kenya Power')->assertSee('Ask the Sales Admin for a job order')->assertDontSee('Open the Job Order Form');
+        $this->actingAs($this->rm)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 2])->assertForbidden();
+        $ask = ['client' => 'sc-'.$this->client->id, 'lot' => 2, 'note' => 'Service order KPLC/SO/9 signed: transformer oil and e-waste at Ruaraka',
+            'attachments' => [UploadedFile::fake()->create('service-order.pdf', 10)]];
+        $this->actingAs($this->otherRm)->post(route('job-orders.ask'), $ask)->assertForbidden();
+        $this->actingAs($this->rm)->post(route('job-orders.ask'), $ask)->assertSessionHasNoErrors();
+        $this->actingAs($this->rm)->post(route('job-orders.ask'), $ask)->assertSessionHasErrors('client'); // already asked
+        $jobOrderAsk = JobOrderAsk::sole();
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('Your requests to the Sales Admin')->assertSee('Waiting for the Sales Admin');
+
+        // The Sales Admin sees it, with the RM's note and documents, and fills the job order from it
+        $this->actingAs($this->salesAdmin)->get(route('job-orders.index'))->assertOk()->assertSee('Requests from RMs')->assertSee('transformer oil')->assertSee('service-order.pdf');
+        $this->actingAs($this->salesAdmin)->get(route('job-orders.asks.attachment', [$jobOrderAsk, 0]))->assertOk();
+        $this->actingAs($this->otherRm)->get(route('job-orders.asks.attachment', [$jobOrderAsk, 0]))->assertForbidden();
+        $this->actingAs($this->salesAdmin)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 2, 'ask' => $jobOrderAsk->id])
+            ->assertRedirect(route('approvals.create', ['type' => 'job_order', 'opportunity' => $this->client->opportunities()->sole()->id, 'ask' => $jobOrderAsk->id]));
         $o = $this->client->opportunities()->sole();
         $this->assertSame([2, SalesPipeline::PROSPECTING], [$o->lot, $o->stage]); // no need to reach Closing first
 
-        $this->actingAs($this->rm)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]))->assertOk()->assertSee('Allan Sifuna')->assertSee('name="attachments[]"', false);
-        $this->actingAs($this->rm)->post(route('approvals.store'), [
-            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'Transformer oil and e-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
+        $this->actingAs($this->salesAdmin)->get(route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id, 'ask' => $jobOrderAsk->id]))->assertOk()
+            ->assertSee('Grace Wambui asked for this job order')->assertSee('name="attachments[]"', false)->assertDontSee('LSO document');
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'ask_id' => $jobOrderAsk->id, 'items' => 'Transformer oil and e-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
             'value' => 500_000, 'reference' => 'KPLC/SO/9', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed',
             'attachments' => [UploadedFile::fake()->create('order.pdf', 10), UploadedFile::fake()->create('items.xlsx', 10)],
         ])->assertSessionHasNoErrors();
         $request = SalesRequest::sole();
+        $this->assertSame(['filled', $request->id, $this->salesAdmin->id], [$jobOrderAsk->fresh()->status, $jobOrderAsk->fresh()->sales_request_id, $jobOrderAsk->fresh()->handled_by]);
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('filled in by Josephine Sales Admin');
         $this->assertSame(['order.pdf', 'items.xlsx'], array_column($request->data['attachments'], 'name'));
-        $this->actingAs($this->supervisor)->get(route('approvals.attachment', [$request, 1]))->assertOk();
+        $this->actingAs($this->rm)->get(route('approvals.attachment', [$request, 1]))->assertOk();
 
-        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
-        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve']);
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
 
         // Proposed to the Execution Manager with fewer open job orders; the Head of Execution approves and assigns it in one go
@@ -495,13 +509,11 @@ class SalesExecutionFlowTest extends TestCase
     {
         $o = $this->client->opportunities()->sole();
         $o->update(['lot' => 2]);
-        $this->actingAs($this->rm)->post(route('approvals.store'), [
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [
             'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
             'value' => 250_000, 'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed',
         ])->assertSessionHasNoErrors();
         $request = SalesRequest::sole();
-        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
-        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve']);
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
         $job = JobOrder::sole();
 
@@ -544,37 +556,26 @@ class SalesExecutionFlowTest extends TestCase
         $this->assertSame([0, 1, 0, 1, 1], [$approvals['pending'], $approvals['approved'], $approvals['rejected'], $approvals['plans'], $approvals['plans_to_review']]);
     }
 
-    public function test_a_job_order_goes_through_the_sales_admin_head_of_sales_head_of_execution_and_execution_admin(): void
+    public function test_the_sales_admin_fills_a_job_order_for_the_head_of_sales_then_head_of_execution_and_execution_admin(): void
     {
-        // Supervisors were deactivated (2026-12-07): the supervisor step is skipped, straight to the Sales Admin
-        $this->supervisor->update(['is_active' => false]);
         $o = $this->client->opportunities()->sole();
         $o->update(['lot' => 2]);
-        $send = fn () => $this->actingAs($this->rm)->post(route('approvals.store'), [
-            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
-            'value' => 250_000, 'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed',
-        ])->assertSessionHasNoErrors();
-        $send();
-        $request = SalesRequest::sole();
-        $this->assertSame('with_sales_admin', $request->status);
-        $this->assertStringContainsString('Supervisor not active', $request->steps()->first()->comment);
+        $fields = ['items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111', 'value' => 250_000,
+            'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed'];
 
-        // The Sales Admin sees it first and lands on Approvals; the Head of Sales cannot act yet
+        // The Sales Admin fills it: straight to the Head of Sales, counted for the client's RM
         $this->assertSame('approvals.index', $this->salesAdmin->homeRouteName());
-        $this->actingAs($this->salesAdmin)->get(route('approvals.index'))->assertOk()->assertSee('Kenya Power');
-        $this->actingAs($this->salesAdmin)->get(route('approvals.show', $request))->assertOk()->assertSee('Pass to the Head of Sales')->assertDontSee('value="reject"', false);
-        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), ['type' => 'job_order', 'opportunity_id' => $o->id, ...$fields])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->assertSame(['supervisor_approved', $this->rm->id], [$request->status, $request->rm_id]);
+        $this->assertStringContainsString('Filled in by Josephine Sales Admin for Grace Wambui', $request->steps()->first()->comment);
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
 
-        // The Sales Admin returns or passes it on, but does not reject
-        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'reject', 'comment' => 'Not ours to do'])->assertSessionHasErrors('action');
-        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'return', 'comment' => 'Attach the service order'])->assertSessionHasNoErrors();
+        // Returned by the Head of Sales: back to the Sales Admin, who sends it again
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'return', 'comment' => 'Attach the service order'])->assertSessionHasNoErrors();
         $this->assertSame('returned', $request->fresh()->status);
-        $this->actingAs($this->rm)->put(route('approvals.resubmit', $request), [
-            'items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111', 'value' => 250_000,
-            'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order attached now',
-        ])->assertSessionHasNoErrors();
-        $this->assertSame('with_sales_admin', $request->fresh()->status);
-        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($this->rm)->put(route('approvals.resubmit', $request), [...$fields, 'rm_comments' => 'Service order attached now'])->assertSessionHasErrors('action');
+        $this->actingAs($this->salesAdmin)->put(route('approvals.resubmit', $request), [...$fields, 'rm_comments' => 'Service order attached now'])->assertSessionHasNoErrors();
         $this->assertSame('supervisor_approved', $request->fresh()->status);
 
         // The Head of Sales approves: the job order waits for the Head of Execution
@@ -601,5 +602,21 @@ class SalesExecutionFlowTest extends TestCase
         // The new roles can be given to accounts, under their names
         $this->assertSame(['Sales Admin', 'Execution Admin', 'Head of Execution'], [$this->salesAdmin->roleLabel(), $this->executionAdmin->roleLabel(), $this->headOfOps->roleLabel()]);
         $this->actingAs($this->admin)->get(route('admin.users.create'))->assertOk()->assertSee('value="sales_admin"', false)->assertSee('value="execution_admin"', false);
+    }
+
+    public function test_the_sales_admin_declines_an_ask_with_a_reason_the_rm_sees(): void
+    {
+        $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'They want the old cars collected'])->assertSessionHasNoErrors();
+        $ask = JobOrderAsk::sole();
+
+        $this->actingAs($this->rm)->post(route('job-orders.asks.decline', $ask), ['reason' => 'No LSO yet'])->assertForbidden();
+        $this->actingAs($this->salesAdmin)->post(route('job-orders.asks.decline', $ask), ['reason' => 'no'])->assertSessionHasErrors('reason');
+        $this->actingAs($this->salesAdmin)->post(route('job-orders.asks.decline', $ask), ['reason' => 'No LSO yet: send it when the client issues it'])->assertSessionHasNoErrors();
+
+        $this->assertSame(['declined', $this->salesAdmin->id], [$ask->fresh()->status, $ask->fresh()->handled_by]);
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('No LSO yet: send it when the client issues it');
+        $this->actingAs($this->salesAdmin)->get(route('job-orders.index'))->assertSee('No RM is waiting for a job order.');
+        // Declined, so the RM can ask again
+        $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'The LSO is attached now'])->assertSessionHasNoErrors();
     }
 }

@@ -159,6 +159,9 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,o
 
     Route::get('/job-orders', [JobOrderRequestController::class, 'index'])->name('job-orders.index');
     Route::post('/job-orders', [JobOrderRequestController::class, 'start'])->name('job-orders.start');
+    Route::post('/job-orders/asks', [JobOrderRequestController::class, 'ask'])->name('job-orders.ask');
+    Route::post('/job-orders/asks/{ask}/decline', [JobOrderRequestController::class, 'decline'])->name('job-orders.asks.decline');
+    Route::get('/job-orders/asks/{ask}/attachments/{index}', [JobOrderRequestController::class, 'attachment'])->whereNumber('index')->name('job-orders.asks.attachment');
     Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
     Route::get('/approvals/create', [ApprovalController::class, 'create'])->name('approvals.create');
     Route::post('/approvals/delegates', [ApprovalController::class, 'storeDelegate'])->name('approvals.delegates.store');

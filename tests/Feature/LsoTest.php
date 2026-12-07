@@ -65,6 +65,19 @@ class LsoTest extends TestCase
     }
 
     /**
+     * The LSO as the Sales Admin records it with a Lot 1 job order (2026-12-07): under the client's RM, with its document.
+     */
+    private function salesAdminRecordsLso(User $rm, GovernmentEntity $ministry, string $reference = 'LSO/2026/001', int $amountMinor = 100000000): Lso
+    {
+        return Lso::create([
+            'reference_number' => $reference, 'user_id' => $rm->id, 'customer_name' => $ministry->name, 'ministry_id' => $ministry->id,
+            'original_amount_minor' => $amountMinor, 'issue_date' => now()->toDateString(),
+            'document_path' => UploadedFile::fake()->create('lso.pdf', 500, 'application/pdf')->store('lso-documents', 'local'),
+            'document_original_filename' => 'lso.pdf', 'document_mime' => 'application/pdf', 'created_by' => $rm->id,
+        ]);
+    }
+
+    /**
      * Base payload for a valid Lot 2 (Disposal) "Record a Collection"
      * submission - no LSO fields at all (Lot 2 never creates an Lso), but
      * it does get a standalone, contract-priced LsoLot.
@@ -90,6 +103,7 @@ class LsoTest extends TestCase
         $rm = $this->makeRm();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $response = $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry));
 
         $response->assertRedirect(route('rm.dashboard'));
@@ -119,6 +133,7 @@ class LsoTest extends TestCase
         $rm = $this->makeRm();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry))
             ->assertRedirect(route('rm.dashboard'));
 
@@ -157,6 +172,7 @@ class LsoTest extends TestCase
         $rm = $this->makeRm();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry));
         $lso = Lso::first();
 
@@ -172,6 +188,7 @@ class LsoTest extends TestCase
         $rm = $this->makeRm();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry, [
             'lso_amount' => 1000000,
         ]));
@@ -197,6 +214,7 @@ class LsoTest extends TestCase
         $rmB = $this->makeRm('254700000602');
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rmA, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rmA)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry))
             ->assertRedirect(route('rm.dashboard'));
 
@@ -218,6 +236,7 @@ class LsoTest extends TestCase
         $ministryA = $this->makeMinistry();
         $ministryB = GovernmentEntity::create(['name' => 'Ministry of Other Things', 'level' => GovernmentEntity::LEVEL_MINISTRY, 'type' => 'ministry']);
 
+        $this->salesAdminRecordsLso($rm, $ministryA); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministryA))
             ->assertRedirect(route('rm.dashboard'));
         $lso = Lso::first();
@@ -237,6 +256,7 @@ class LsoTest extends TestCase
         $rm = $this->makeRm();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry));
         $lso = Lso::first();
         $lso->update(['status' => Lso::STATUS_FULLY_PAID]);
@@ -262,9 +282,20 @@ class LsoTest extends TestCase
         $this->assertDatabaseCount('lsos', 0);
     }
 
-    public function test_a_brand_new_lso_reference_requires_an_amount(): void
+    public function test_an_rm_cannot_record_a_brand_new_lso_the_sales_admin_records_it_with_the_job_order(): void
     {
         $rm = $this->makeRm();
+        $ministry = $this->makeMinistry();
+
+        $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry))
+            ->assertSessionHasErrors(['lso_reference_number' => 'This LSO is not in WIC yet. The Sales Admin records it with the job order: ask them for one under Job Orders, then record the collection.']);
+        $this->assertDatabaseCount('lsos', 0);
+        $this->assertDatabaseCount('collections', 0);
+    }
+
+    public function test_a_brand_new_lso_reference_requires_an_amount(): void
+    {
+        $rm = $this->makeAdmin(); // only an admin still records a new LSO from a collection
         $ministry = $this->makeMinistry();
 
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry, [
@@ -276,7 +307,7 @@ class LsoTest extends TestCase
 
     public function test_a_brand_new_lso_reference_requires_a_document(): void
     {
-        $rm = $this->makeRm();
+        $rm = $this->makeAdmin(); // only an admin still records a new LSO from a collection
         $ministry = $this->makeMinistry();
 
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry, [
@@ -853,6 +884,7 @@ class LsoTest extends TestCase
         $ministry = $this->makeMinistry();
         $admin = $this->makeAdmin();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry));
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry, [
             'category' => 'ict_electronics', 'subcategory' => 'laptops', 'unit' => 'pieces', 'quantity' => 3,
@@ -875,6 +907,7 @@ class LsoTest extends TestCase
         $rm = $this->makeRm();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry));
         $lso = Lso::first();
 
@@ -892,6 +925,7 @@ class LsoTest extends TestCase
         $admin = $this->makeAdmin();
         $ministry = $this->makeMinistry();
 
+        $this->salesAdminRecordsLso($rm, $ministry); // the Sales Admin records the LSO with its job order
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry));
         $lso = Lso::first();
         $this->actingAs($rm)->post(route('rm.collections.store'), $this->lot1CollectionPayload($ministry, [

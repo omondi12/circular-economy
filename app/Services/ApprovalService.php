@@ -24,9 +24,11 @@ use Illuminate\Validation\ValidationException;
  * at every level. When approved: a job order goes to execution and the opportunity is Won; a closing sets the
  * outcome; a delete archives the client. Every step is stored and audited.
  *
- * Job orders (2026-12-07, the boss): after the supervisor they go to the Sales Admin, who checks them and passes them
- * to the Head of Sales or returns them to the RM. A deactivated supervisor is skipped (supervisors were all
- * deactivated that day, until the boss decides their part).
+ * Job orders (2026-12-07, the boss): the Sales Admin fills every job order (an RM asks them for one, JobOrderAsk) and
+ * it goes straight to the Head of Sales; if returned, it comes back to the Sales Admin. The job order counts for the
+ * client's RM (sales_requests.rm_id). For a Lot 1 job order the Sales Admin also uploads the LSO, and WIC records it
+ * when the Head of Sales approves. A job order an RM sent before this still passes the Sales Admin to be checked. A
+ * deactivated supervisor is skipped (supervisors were all deactivated that day, until the boss decides their part).
  */
 class ApprovalService
 {
@@ -64,6 +66,7 @@ class ApprovalService
                 'version' => 1,
                 'data' => $data,
                 'submitted_by' => $rm->id,
+                'rm_id' => $this->fillsForTheRm($type, $rm) ? $opportunity?->ownerRmId() : $rm->id,
                 'submitted_at' => now(),
             ]);
             $this->step($request, 'rm', 'submit', $rm, $this->submitNote($request, $rm, $data['rm_comments'] ?? null));
@@ -78,7 +81,19 @@ class ApprovalService
      */
     private function firstLevel(string $type, User $rm): string
     {
+        if ($this->fillsForTheRm($type, $rm)) {
+            return 'supervisor_approved'; // filled in by the Sales Admin (or an admin): straight to the Head of Sales
+        }
+
         return $rm->supervisor_id && $rm->supervisor?->is_active ? 'submitted' : $this->afterSupervisor($type);
+    }
+
+    /**
+     * The Sales Admin (or an admin) fills a job order for the client's RM.
+     */
+    private function fillsForTheRm(string $type, User $user): bool
+    {
+        return $type === 'job_order' && ($user->isSalesAdmin() || $user->isAdmin());
     }
 
     /**
@@ -93,6 +108,9 @@ class ApprovalService
     {
         if ($request->status === 'submitted') {
             return $comments;
+        }
+        if ($this->fillsForTheRm($request->type, $rm)) {
+            return trim('Filled in by '.$rm->name.' for '.($request->rm?->name ?? 'the client\'s RM').': sent to the Head of Sales. '.($comments ?? ''));
         }
         $to = $request->status === 'with_sales_admin' ? 'the Sales Admin' : 'the Head of Sales';
         $why = $rm->supervisor_id ? 'Supervisor not active' : 'No supervisor';
@@ -139,8 +157,9 @@ class ApprovalService
 
         return match (true) {
             $user->seesAllSales() => $query,
-            $user->isSupervisor() => $query->whereIn('submitted_by', [$user->id, ...$user->rms()->pluck('id')->all()]),
-            default => $query->where('submitted_by', $user->id),
+            $user->isSupervisor() => $query->where(fn ($q) => $q->whereIn('submitted_by', $team = [$user->id, ...$user->rms()->pluck('id')->all()])->orWhereIn('rm_id', $team)),
+            // Their own, and the job orders the Sales Admin filled for their clients
+            default => $query->where(fn ($q) => $q->where('submitted_by', $user->id)->orWhere('rm_id', $user->id)),
         };
     }
 
@@ -279,7 +298,7 @@ class ApprovalService
             'state_corporation_id' => $request->state_corporation_id,
             'government_entity_id' => $request->government_entity_id,
             'lot' => (int) $data['lot'],
-            'rm_id' => $request->submitted_by,
+            'rm_id' => $request->rm_id ?? $request->submitted_by,
             'stage' => ExecutionPipeline::RECEIVED,
             'status' => 'in_progress',
             // Proposed automatically; the Execution Admin assigns it (or picks someone else) once the Head of Execution approves
@@ -307,7 +326,41 @@ class ApprovalService
         ]);
         AuditLog::record('job_order.created', $jobOrder, ['number' => $jobOrder->number, 'client' => $client?->name, 'lot' => $jobOrder->lot]);
 
+        if ($jobOrder->lot === 1 && ! $jobOrder->lso_id) {
+            $this->recordLso($request, $jobOrder, $approver);
+        }
+
         $opportunity?->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => SalesPipeline::WON], 'approval', 'Job order '.$jobOrder->number.' approved', $approver->id);
+    }
+
+    /**
+     * The LSO the Sales Admin uploaded with a Lot 1 job order, recorded under the client's RM (2026-12-07): the existing
+     * LSO with that reference, or a new one. Its payments and the RM's commission then work as before.
+     */
+    private function recordLso(SalesRequest $request, JobOrder $jobOrder, User $approver): void
+    {
+        $data = $request->data;
+        $reference = trim((string) ($data['reference'] ?? ''));
+        $lso = $reference === '' ? null : Lso::where('reference_number', $reference)->first();
+
+        if (! $lso) {
+            $document = $data['lso_document'] ?? null;
+            if (! $document || ! isset($data['lso_amount'])) {
+                return; // sent before the LSO moved to the job order: the Execution Manager registers it as before
+            }
+            $client = $request->client();
+            $lso = Lso::create([
+                'reference_number' => $reference, 'user_id' => $jobOrder->rm_id ?? $request->submitted_by, 'customer_name' => $client?->name ?? 'Client',
+                ...app(ExecutionService::class)->clientColumns($client),
+                'opportunity_id' => $jobOrder->opportunity_id, 'original_amount_minor' => (int) round(((float) $data['lso_amount']) * 100),
+                'issue_date' => $data['reference_date'] ?? now()->toDateString(), 'document_path' => $document['path'],
+                'document_original_filename' => $document['name'], 'document_mime' => $document['mime'] ?? null, 'created_by' => $request->submitted_by,
+            ]);
+            AuditLog::record('lso.created', $lso, ['reference' => $lso->reference_number, 'job_order' => $jobOrder->number, 'by' => $request->submitter?->name]);
+        }
+
+        $jobOrder->update(['lso_id' => $lso->id]);
+        $jobOrder->history()->create(['to_stage' => $jobOrder->stage, 'to_status' => $jobOrder->status, 'user_id' => $approver->id, 'note' => 'LSO '.$lso->reference_number.' recorded with the job order.', 'created_at' => now()]);
     }
 
     /**

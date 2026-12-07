@@ -118,9 +118,13 @@
     <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="font-medium text-ink">Job order, closing and delete requests</h2>
+            @if ((auth()->user()->isSalesAdmin() || auth()->user()->isAdmin()) && $client && ! $client->trashed() && $o->isOpen())
+                <a href="{{ route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]) }}" class="btn btn-primary">Job Order Form</a>
+            @endif
             @if ($isOwner && $client && ! $client->trashed())
                 <div class="flex flex-wrap gap-2">
-                    @if ($o->isOpen())<a href="{{ route('approvals.create', ['type' => 'job_order', 'opportunity' => $o->id]) }}" class="btn btn-primary">Job Order Form</a>@endif
+                    {{-- The Sales Admin fills job orders (2026-12-07): the RM asks them for one --}}
+                    @if ($o->isOpen())<a href="{{ route('job-orders.index') }}" class="btn btn-primary">Ask the Sales Admin for a job order</a>@endif
                     @if ($o->isOpen())<a href="{{ route('approvals.create', ['type' => 'closing', 'opportunity' => $o->id]) }}" class="btn btn-secondary">Account Closing Form</a>@endif
                     <a href="{{ route('approvals.create', ['type' => 'delete', 'opportunity' => $o->id]) }}" class="btn btn-secondary">Request deletion</a>
                 </div>

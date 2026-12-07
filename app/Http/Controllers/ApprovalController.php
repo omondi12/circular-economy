@@ -4,15 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\ApprovalDelegate;
 use App\Models\AuditLog;
+use App\Models\JobOrderAsk;
+use App\Models\Lso;
 use App\Models\Opportunity;
 use App\Models\SalesRequest;
+use App\Models\StateCorporation;
 use App\Models\User;
 use App\Services\ApprovalService;
+use App\Services\ExecutionService;
 use App\Services\OpportunityService;
 use App\Support\SalesPipeline;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -72,17 +77,42 @@ class ApprovalController extends Controller
     {
         [$type, $opportunity] = $this->target($request, (string) $request->query('type'), (int) $request->query('opportunity'));
 
-        return view('approvals.create', ['type' => $type, 'opportunity' => $opportunity, 'client' => $opportunity->client(), 'data' => []]);
+        return view('approvals.create', ['type' => $type, 'opportunity' => $opportunity, 'client' => $opportunity->client(), 'data' => [],
+            'ask' => $this->ask($request, $opportunity, (int) $request->query('ask'))]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         [$type, $opportunity] = $this->target($request, (string) $request->input('type'), (int) $request->input('opportunity_id'));
+        $ask = $type === 'job_order' ? $this->ask($request, $opportunity, (int) $request->input('ask_id')) : null;
         $data = $this->validated($request, $type, $opportunity);
 
-        $salesRequest = $this->approvals->submit($type, $opportunity->client(), $opportunity, $data, $request->user());
+        $salesRequest = DB::transaction(function () use ($type, $opportunity, $data, $request, $ask) {
+            $salesRequest = $this->approvals->submit($type, $opportunity->client(), $opportunity, $data, $request->user());
+            if ($ask) {
+                $ask->update(['status' => 'filled', 'sales_request_id' => $salesRequest->id, 'handled_by' => $request->user()->id, 'handled_at' => now()]);
+                AuditLog::record('job_order_ask.filled', $ask, ['client' => $opportunity->client()?->name, 'rm' => $ask->rm?->name]);
+            }
+
+            return $salesRequest;
+        });
 
         return redirect()->route('approvals.show', $salesRequest)->with('status', SalesRequest::TYPES[$type].' sent for approval.');
+    }
+
+    /**
+     * The RM's open request the Sales Admin is filling this job order for, if any.
+     */
+    private function ask(Request $request, Opportunity $opportunity, int $askId): ?JobOrderAsk
+    {
+        if ($askId === 0) {
+            return null;
+        }
+        $ask = JobOrderAsk::with('rm')->whereKey($askId)->open()->first();
+        $client = $opportunity->client();
+        abort_unless($ask && $client && ($client instanceof StateCorporation ? $ask->state_corporation_id : $ask->government_entity_id) === $client->id, 404);
+
+        return $ask;
     }
 
     public function show(Request $request, SalesRequest $salesRequest): View
@@ -138,7 +168,8 @@ class ApprovalController extends Controller
     }
 
     /**
-     * The request type and its opportunity; only the opportunity's RM (or an admin) fills these forms.
+     * The request type and its opportunity. The Sales Admin (or an admin) fills job orders (2026-12-07, the boss); the
+     * opportunity's RM (or an admin) fills the others.
      *
      * @return array{0: string, 1: Opportunity}
      */
@@ -147,7 +178,11 @@ class ApprovalController extends Controller
         abort_unless(array_key_exists($type, SalesRequest::TYPES), 404);
         $opportunity = Opportunity::with(Opportunity::listRelations())->findOrFail($opportunityId);
         $user = $request->user();
-        abort_unless($user->isAdmin() || $opportunity->ownerRmId() === $user->id, 403, 'Only the client\'s RM sends this form.');
+        if ($type === 'job_order') {
+            abort_unless($user->isAdmin() || $user->isSalesAdmin(), 403, 'The Sales Admin fills in job orders. Ask them for one from Job Orders.');
+        } else {
+            abort_unless($user->isAdmin() || $opportunity->ownerRmId() === $user->id, 403, 'Only the client\'s RM sends this form.');
+        }
 
         if ($type === 'job_order' && ! $opportunity->isOpen()) {
             throw ValidationException::withMessages(['type' => 'This opportunity is already closed.']);
@@ -186,6 +221,9 @@ class ApprovalController extends Controller
                 'special_requirements' => ['nullable', 'string', 'max:2000'],
                 'planned_collections' => ['nullable', 'integer', 'min:1', 'max:1000'],
                 'rm_comments' => ['required', 'string', 'min:10', 'max:2000'],
+                // Lot 1: the LSO, uploaded by the Sales Admin (2026-12-07); WIC records it when the Head of Sales approves
+                'lso_amount' => ['nullable', 'numeric', 'min:1'],
+                'lso_document' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             ],
             'closing' => [
                 'closing_type' => ['required', Rule::in(array_keys(SalesPipeline::CLOSING_TYPES))],
@@ -210,6 +248,7 @@ class ApprovalController extends Controller
             $data['hazardous'] = (bool) ($data['hazardous'] ?? false);
             if ($data['lot'] === 1) {
                 $data['value'] = 0; // Lot 1: no value at sales, the auction sets it (the boss, 2026-11-30)
+                $data = $this->lso($request, $opportunity, $data, $previous);
             } elseif (($data['value'] ?? 0) <= 0) {
                 throw ValidationException::withMessages(['value' => 'Enter the order value (above zero) for a Lot 2 job order.']);
             }
@@ -218,10 +257,53 @@ class ApprovalController extends Controller
             $data['reason_label'] = SalesPipeline::CLOSING_TYPES[$data['closing_type']]['label'];
         }
 
+        unset($data['lso_document']);
+        if (isset($previous['lso_document']) && ! isset($data['lso_document_file'])) {
+            $data['lso_document'] = $previous['lso_document'];
+        }
+        if (isset($data['lso_document_file'])) {
+            $data['lso_document'] = $data['lso_document_file'];
+            unset($data['lso_document_file']);
+        }
+
         // Attachments (the LSO, award letter, contract, item lists…): new files join the ones already sent
         $data['attachments'] = collect($previous['attachments'] ?? [])
             ->concat(collect($request->file('attachments', []))->map(fn ($file) => ['path' => $file->store('request-attachments', 'local'), 'name' => $file->getClientOriginalName()]))
             ->values()->all();
+
+        return $data;
+    }
+
+    /**
+     * A Lot 1 job order's LSO: an LSO already in WIC under that reference must be this client's; a new one needs its
+     * value and document (kept from a returned request when not uploaded again).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $previous
+     * @return array<string, mixed>
+     */
+    private function lso(Request $request, Opportunity $opportunity, array $data, array $previous): array
+    {
+        $existing = Lso::where('reference_number', trim((string) $data['reference']))->first();
+        if ($existing) {
+            $columns = app(ExecutionService::class)->clientColumns($opportunity->client());
+            if ($existing->state_corporation_id !== $columns['state_corporation_id'] || ($columns['state_corporation_id'] === null && ($existing->ministry_id !== $columns['ministry_id'] || $existing->state_department_id !== $columns['state_department_id'] || $existing->institution_id !== $columns['institution_id']))) {
+                throw ValidationException::withMessages(['reference' => 'LSO '.$existing->reference_number.' is already recorded for another client. Check the reference.']);
+            }
+            unset($data['lso_amount']);
+
+            return $data;
+        }
+
+        if (! isset($data['lso_amount'])) {
+            throw ValidationException::withMessages(['lso_amount' => 'Enter the amount the materials are worth, as stated on the LSO.']);
+        }
+        if ($request->hasFile('lso_document')) {
+            $file = $request->file('lso_document');
+            $data['lso_document_file'] = ['path' => $file->store('lso-documents', 'local'), 'name' => $file->getClientOriginalName(), 'mime' => $file->getClientMimeType()];
+        } elseif (! isset($previous['lso_document'])) {
+            throw ValidationException::withMessages(['lso_document' => 'Upload the LSO (photo or scan).']);
+        }
 
         return $data;
     }

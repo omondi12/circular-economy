@@ -309,14 +309,17 @@
                         LSO Reference <span class="text-danger ml-1">*</span>
                     </label>
                     <div class="px-4 py-2 flex flex-col justify-center">
-                        <input type="text" id="lso_reference_number" name="lso_reference_number" value="{{ old('lso_reference_number') }}"
+                        <input type="text" id="lso_reference_number" name="lso_reference_number" value="{{ old('lso_reference_number') }}" list="lso-options"
                             class="w-full border-0 focus:ring-0 text-sm py-1.5 px-0 text-ink" placeholder="e.g. LSO/2026/00123">
+                        <datalist id="lso-options">@foreach ($lsos as $lsoOption)<option value="{{ $lsoOption->reference_number }}">{{ $lsoOption->customer_name }}</option>@endforeach</datalist>
                         @error('lso_reference_number')
                             <p class="text-xs text-danger mt-1">{{ $message }}</p>
                         @enderror
-                        <p class="text-xs text-ink-faint mt-1">Already recording another lot under an LSO you've already entered? Use the same reference number - you won't need to re-enter its amount or document.</p>
+                        <p class="text-xs text-ink-faint mt-1">Choose your client's LSO. The Sales Admin records each LSO with its job order; if yours is not listed, ask them for the job order first.</p>
                     </div>
                 </div>
+
+                @if (auth()->user()->isAdmin())
 
                 <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] border-b border-border">
                     <label for="lso_amount" class="bg-gold-50 px-4 py-3 text-sm font-semibold text-ink-muted flex items-center">
@@ -345,6 +348,7 @@
                         <p class="text-xs text-ink-faint mt-1">Photo or scan of the LSO. JPG, PNG, WEBP or PDF, up to 5MB. Kept private - only you and Finance/Admin can view it. Only required the first time you use a new LSO reference.</p>
                     </div>
                 </div>
+                @endif
             </div>
 
             {{-- Date --}}

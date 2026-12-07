@@ -448,7 +448,7 @@ class ExecutionService
      *
      * @return array{state_corporation_id: ?int, ministry_id: ?int, state_department_id: ?int, institution_id: ?int}
      */
-    private function clientColumns(StateCorporation|GovernmentEntity|null $client): array
+    public function clientColumns(StateCorporation|GovernmentEntity|null $client): array
     {
         $columns = ['state_corporation_id' => null, 'ministry_id' => null, 'state_department_id' => null, 'institution_id' => null];
 

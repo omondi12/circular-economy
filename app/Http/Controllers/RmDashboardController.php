@@ -97,6 +97,8 @@ class RmDashboardController extends Controller
             'ministries' => self::ministryTree($assignedMinistryIds, $assignedStateDepartmentIds),
             'restrictedToOwnMinistries' => $assignedMinistryIds !== [] || $assignedStateDepartmentIds !== [],
             'clients' => $user->effectiveStateCorporations()->orderBy('name')->get(['id', 'name']),
+            // The LSOs the Sales Admin recorded for this RM's clients, to pick from (2026-12-07)
+            'lsos' => Lso::visibleTo($user)->whereIn('status', [Lso::STATUS_RECORDED, Lso::STATUS_ACTIVE])->orderByDesc('id')->limit(300)->get(['reference_number', 'customer_name']),
             'counties' => EntityDirectory::counties(),
             'countyDepartments' => EntityDirectory::countyDepartments(),
             'commissions' => EntityDirectory::commissions(),
@@ -249,6 +251,9 @@ class RmDashboardController extends Controller
                         'lso_amount' => 'This LSO already has a stated value of KES '.number_format($existingLso->original_amount_minor / 100).'. Leave the amount blank to keep it, or check the reference number.',
                     ]);
                 }
+            } elseif (! $user->isAdmin()) {
+                // The Sales Admin records every LSO, with its job order (2026-12-07, the boss): RMs only pick one
+                return back()->withInput()->withErrors(['lso_reference_number' => 'This LSO is not in WIC yet. The Sales Admin records it with the job order: ask them for one under Job Orders, then record the collection.']);
             } else {
                 if ($lsoAmount === null) {
                     return back()->withInput()->withErrors(['lso_amount' => 'Enter the amount stated on the LSO.']);

@@ -29,7 +29,7 @@ class SalesRequest extends Model
     /** Waiting for a decision: with the supervisor, the Sales Admin (job orders) or the Head of Sales. */
     public const PENDING = ['submitted', 'with_sales_admin', 'supervisor_approved'];
 
-    protected $fillable = ['type', 'opportunity_id', 'state_corporation_id', 'government_entity_id', 'status', 'version', 'data', 'submitted_by', 'submitted_at', 'decided_at'];
+    protected $fillable = ['type', 'opportunity_id', 'state_corporation_id', 'government_entity_id', 'status', 'version', 'data', 'submitted_by', 'rm_id', 'submitted_at', 'decided_at'];
 
     protected function casts(): array
     {
@@ -54,6 +54,15 @@ class SalesRequest extends Model
     public function submitter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    /**
+     * The client's RM the request counts for: its figures and commission (2026-12-07). The submitter fills it in: the
+     * RM themselves, or the Sales Admin for a job order.
+     */
+    public function rm(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rm_id');
     }
 
     public function steps(): HasMany

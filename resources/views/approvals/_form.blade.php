@@ -20,6 +20,17 @@
         @endif
         <div><label for="reference" class="field-label">LSO, award or contract reference *</label><input type="text" id="reference" name="reference" required value="{{ $v('reference') }}" class="field-control"></div>
         <div><label for="reference_date" class="field-label">Reference date *</label><input type="date" id="reference_date" name="reference_date" required max="{{ today()->toDateString() }}" value="{{ $v('reference_date') }}" class="field-control"></div>
+        @if ((int) $opportunity->lot !== 2)
+            {{-- Lot 1: the LSO, uploaded here by the Sales Admin (2026-12-07); WIC records it when the Head of Sales approves --}}
+            <div class="sm:col-span-2 rounded-lg border border-border bg-gold-50 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <p class="sm:col-span-2 text-xs text-ink-faint">{{ $opportunity->lot ? 'Lot 1' : 'Lot 1 only' }}: the LSO. Use its number as the reference above. Not needed if this LSO is already in WIC for this client.</p>
+                <div><label for="lso_amount" class="field-label">Amount the materials are worth (KES)</label><input type="number" min="1" step="1" id="lso_amount" name="lso_amount" value="{{ $v('lso_amount') }}" class="field-control">
+                    @error('lso_amount')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror</div>
+                <div><label for="lso_document" class="field-label">LSO document (photo or scan, up to 5 MB)</label><input type="file" id="lso_document" name="lso_document" accept=".jpg,.jpeg,.png,.webp,.pdf" class="text-sm">
+                    @if (! empty($data['lso_document']))<p class="mt-1 text-xs text-ink-faint">Already uploaded: {{ $data['lso_document']['name'] }}. Upload again only to replace it.</p>@endif
+                    @error('lso_document')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror</div>
+            </div>
+        @endif
         <div><label for="start_date" class="field-label">Required start date</label><input type="date" id="start_date" name="start_date" value="{{ $v('start_date') }}" class="field-control"></div>
         <div class="sm:col-span-2"><label for="items" class="field-label">Asset or waste types and item details *</label><textarea id="items" name="items" rows="3" required class="field-control" placeholder="What is being disposed of: types, condition, counts">{{ $v('items') }}</textarea></div>
         <div><label for="quantity" class="field-label">Quantity</label><input type="number" step="0.01" min="0" id="quantity" name="quantity" value="{{ $v('quantity') }}" class="field-control"></div>
