@@ -554,11 +554,12 @@ class User extends Authenticatable
      * @return array<int, array{label: string, route: string, pattern: string}>
      */
     /**
-     * Chairman's comments on RM accounts are written by an admin or the Head of Execution (2026-12-03, the boss).
+     * Chairman's comments on RM accounts are written by an admin or the Head of Execution (2026-12-03, the boss), and the
+     * Head of Sales (2026-12-07).
      */
     public function canWriteChairmanComments(): bool
     {
-        return $this->isAdmin() || $this->isHeadOfOperations();
+        return $this->isAdmin() || $this->isHeadOfOperations() || $this->isHeadOfSales();
     }
 
     public function navLinks(): array
@@ -605,6 +606,7 @@ class User extends Authenticatable
                 ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'Reports', 'route' => 'reports.index', 'pattern' => 'reports.*'],
+                ['label' => "Chairman's Comments", 'route' => 'admin.chairman-comments.index', 'pattern' => 'admin.chairman-comments.*'],
                 // Acting supervisor for every RM: a supervisor's pages too
                 ...($this->isActingSupervisor() ? [
                     ['label' => 'Requisitions', 'route' => 'admin.requisitions.index', 'pattern' => 'admin.requisitions.*'],

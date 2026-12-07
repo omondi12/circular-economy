@@ -211,9 +211,6 @@ Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,execution_manager,office_admin,head_of_operations,execution_admin'])->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::get('/users', [AdminController::class, 'users'])->name('users');
-    Route::get('/chairmans-comments', [ChairmanCommentController::class, 'index'])->name('chairman-comments.index');
-    Route::post('/chairmans-comments', [ChairmanCommentController::class, 'store'])->name('chairman-comments.store');
-    Route::delete('/chairmans-comments/{comment}', [ChairmanCommentController::class, 'destroy'])->name('chairman-comments.destroy');
     Route::get('/users/create', [AdminController::class, 'createUser'])->name('users.create');
     Route::post('/users', [AdminController::class, 'storeUser'])->name('users.store');
     Route::get('/users/{user}/edit', [AdminController::class, 'editUser'])->name('users.edit');
@@ -263,6 +260,13 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervis
 });
 
 // Admins and Office Admins can configure the treasury used for payments.
+// Chairman's comments on RM accounts (2026-12-03): admins and the Head of Execution; the Head of Sales too (2026-12-07)
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,head_of_operations,head_of_sales'])->group(function () {
+    Route::get('/chairmans-comments', [ChairmanCommentController::class, 'index'])->name('chairman-comments.index');
+    Route::post('/chairmans-comments', [ChairmanCommentController::class, 'store'])->name('chairman-comments.store');
+    Route::delete('/chairmans-comments/{comment}', [ChairmanCommentController::class, 'destroy'])->name('chairman-comments.destroy');
+});
+
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,office_admin'])->group(function () {
     Route::get('/nawiri-treasury', [NawiriTreasuryController::class, 'edit'])->name('nawiri-treasury.edit');
     Route::put('/nawiri-treasury', [NawiriTreasuryController::class, 'update'])->name('nawiri-treasury.update');

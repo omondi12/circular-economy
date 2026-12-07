@@ -56,6 +56,6 @@ class ChairmanCommentController extends Controller
 
     private function authorizeWriter(User $user): void
     {
-        abort_unless($user->canWriteChairmanComments(), 403, 'Only an admin or the Head of Execution writes chairman\'s comments.');
+        abort_unless($user->canWriteChairmanComments(), 403, 'Only an admin, the Head of Execution or the Head of Sales writes chairman\'s comments.');
     }
 }

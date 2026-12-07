@@ -59,4 +59,15 @@ class ChairmanCommentsTest extends TestCase
         }
         $this->assertSame(0, ChairmanComment::count());
     }
+
+    public function test_the_head_of_sales_writes_them_too(): void
+    {
+        $grace = $this->make(User::ROLE_RM, 'Grace Wambui');
+        $kenneth = $this->make(User::ROLE_HEAD_OF_SALES, 'Kenneth Wambu');
+
+        $this->assertContains("Chairman's Comments", array_column($kenneth->navLinks(), 'label'));
+        $this->actingAs($kenneth)->get(route('admin.chairman-comments.index'))->assertOk();
+        $this->actingAs($kenneth)->post(route('admin.chairman-comments.store'), ['rm_id' => $grace->id, 'body' => 'Follow up Kenya Power this week'])->assertRedirect();
+        $this->assertSame([$kenneth->id, $grace->id], [ChairmanComment::sole()->author_id, ChairmanComment::sole()->rm_id]);
+    }
 }
