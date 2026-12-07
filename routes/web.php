@@ -173,6 +173,7 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
     Route::get('/execution', [ExecutionController::class, 'index'])->name('execution.index');
     Route::get('/execution/job-orders/{jobOrder}', [ExecutionController::class, 'show'])->name('execution.show');
     Route::post('/execution/job-orders/{jobOrder}/accept', [ExecutionController::class, 'accept'])->name('execution.accept');
+    Route::post('/execution/job-orders/{jobOrder}/reject', [ExecutionController::class, 'reject'])->name('execution.reject');
     Route::post('/execution/job-orders/{jobOrder}/assign', [ExecutionController::class, 'assign'])->name('execution.assign');
     Route::post('/execution/job-orders/{jobOrder}/advance', [ExecutionController::class, 'advance'])->name('execution.advance');
     Route::post('/execution/job-orders/{jobOrder}/status', [ExecutionController::class, 'status'])->name('execution.status');

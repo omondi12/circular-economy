@@ -194,6 +194,22 @@ class JobOrder extends Model
         return $query->whereIn('status', ['in_progress', 'on_hold']);
     }
 
+    /**
+     * Approved by the Head of Sales, waiting for the Head of Operations to approve or reject.
+     */
+    public function scopeAwaitingApproval(Builder $query): Builder
+    {
+        return $query->open()->whereNull('accepted_at');
+    }
+
+    /**
+     * Rejected by the Head of Operations and back with the Head of Sales (never accepted into execution).
+     */
+    public function scopeRejectedByOperations(Builder $query): Builder
+    {
+        return $query->where('status', 'returned_to_sales')->whereNull('accepted_at');
+    }
+
     public static function nextNumber(): string
     {
         $year = now()->year;

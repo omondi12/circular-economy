@@ -83,7 +83,15 @@ class ExecutionController extends Controller
         $data = $request->validate(['execution_manager_id' => ['nullable', 'integer', 'exists:users,id']]);
         $this->service->accept($jobOrder, $request->user(), isset($data['execution_manager_id']) ? User::find($data['execution_manager_id']) : null);
 
-        return back()->with('status', 'Accepted and sent to '.$jobOrder->fresh()->executionManager?->name.'.');
+        return back()->with('status', 'Approved and assigned to '.$jobOrder->fresh()->executionManager?->name.'.');
+    }
+
+    public function reject(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:1000']]);
+        $this->service->reject($jobOrder, $request->user(), $data['reason']);
+
+        return back()->with('status', $jobOrder->number.' rejected and sent back to the Head of Sales.');
     }
 
     public function advance(Request $request, JobOrder $jobOrder): RedirectResponse

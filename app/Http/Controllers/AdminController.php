@@ -17,6 +17,7 @@ use App\Models\ServiceOrder;
 use App\Models\StateCorporation;
 use App\Models\User;
 use App\Services\ExecutionDashboard;
+use App\Services\ExecutionService;
 use App\Services\FinanceSummary;
 use App\Services\OpportunityService;
 use App\Support\PhoneNumber;
@@ -40,7 +41,7 @@ class AdminController extends Controller
      * a supervisor account was seeing every figure exactly like an admin,
      * which this closes). Admins are unrestricted.
      */
-    public function dashboard(ExecutionDashboard $execution, FinanceSummary $finance, OpportunityService $opportunities): View
+    public function dashboard(ExecutionDashboard $execution, FinanceSummary $finance, OpportunityService $opportunities, ExecutionService $jobOrders): View
     {
         $viewer = auth()->user();
         $isSupervisor = $viewer->isSupervisor();
@@ -87,6 +88,8 @@ class AdminController extends Controller
             ->count();
 
         return view('admin.dashboard', [
+            // The Head of Operations' approval queue and figures, first thing on their landing page (2026-12-07)
+            'approvals' => $jobOrders->canAssign($viewer) ? $jobOrders->approvalSummary() : null,
             'isSupervisor' => $isSupervisor,
             // Operations gets the same dashboard as Admin/Supervisor
             // (unrestricted, non-supervisor figures below), except it must

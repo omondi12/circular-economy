@@ -2,8 +2,9 @@
     The business flow and the qualified opportunities (2026-11-30, the boss): where things stand now from contact to
     Finance, counted from the records, then the clients qualified and approaching handover to Execution.
     <x-business-flow :flow="$flow" />
+    :qualified="false" leaves out the qualified opportunities and clients (the execution dashboard, 2026-12-07).
 --}}
-@props(['flow', 'title' => 'Business flow'])
+@props(['flow', 'title' => 'Business flow', 'qualified' => true])
 
 <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm" aria-label="{{ $title }}">
     <h2 class="font-medium text-ink">{{ $title }} <span class="text-sm font-normal text-ink-faint">· where things stand now</span></h2>
@@ -17,6 +18,7 @@
         @endforeach
     </ol>
 
+    @if ($qualified)
     <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div class="rounded-lg bg-brand-50 p-4 text-sm">
             <h3 class="font-medium text-brand-800">Qualified business opportunities</h3>
@@ -51,4 +53,5 @@
             @if ($flow['qualified']->count() > 25)<p class="mt-2 text-xs text-ink-faint">Showing 25 of {{ $flow['qualified']->count() }}, furthest along first.</p>@endif
         </div>
     </div>
+    @endif
 </section>

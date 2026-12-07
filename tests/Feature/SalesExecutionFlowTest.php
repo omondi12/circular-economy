@@ -12,6 +12,7 @@ use App\Models\Opportunity;
 use App\Models\SalesRequest;
 use App\Models\StateCorporation;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\ExecutionDashboard;
 use App\Support\SalesPipeline;
 use Database\Seeders\SalesExecutionDemoSeeder;
@@ -412,7 +413,9 @@ class SalesExecutionFlowTest extends TestCase
         $this->move($this->rm, $o, SalesPipeline::NEGOTIATION)->assertSessionHasNoErrors();
         $this->assertTrue($o->fresh()->isQualified());
 
-        $flow = $this->get('/lso-execution?key=boss-key')->assertOk()->assertSee('Qualified business opportunities')->assertSee('Kenya Power')->viewData('flow');
+        // The execution dashboard counts them but no longer lists them (2026-12-07); the sales dashboard does
+        $flow = $this->get('/lso-execution?key=boss-key')->assertOk()->assertDontSee('Qualified business opportunities')->assertDontSee('Job Order Approvals')->viewData('flow');
+        $this->get('/sales-dashboard?key=boss-key')->assertOk()->assertSee('Qualified business opportunities')->assertSee('Kenya Power');
         $this->assertSame(['contact' => 0, 'qualified' => 1, 'opportunity' => 0, 'handover' => 0, 'execution' => 0, 'finance' => 0], collect($flow['steps'])->pluck('count', 'key')->all());
         $this->assertSame('Negotiating terms', $flow['qualified']->sole()['readiness']);
 
@@ -477,5 +480,57 @@ class SalesExecutionFlowTest extends TestCase
 
         $this->assertSame('cancelled', $job->fresh()->status);
         $this->assertSame([null, SalesPipeline::CLOSING], [$o->fresh()->outcome, $o->fresh()->stage]);
+    }
+
+    public function test_the_head_of_operations_approves_or_rejects_job_orders_from_their_queue(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 2]);
+        $this->actingAs($this->rm)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
+            'value' => 250_000, 'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed',
+        ])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $job = JobOrder::sole();
+
+        // The queue and its figures are on the Head of Operations' landing page and the execution dashboard
+        $approvals = $this->actingAs($this->headOfOps)->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('Job Order Approvals')->assertSee('Waiting for your approval')->assertSee($job->number)->viewData('approvals');
+        $this->assertSame([1, 0, 0, 0], [$approvals['pending'], $approvals['approved'], $approvals['rejected'], $approvals['plans']]);
+        $this->actingAs($this->headOfOps)->get(route('lso-execution.index'))->assertOk()->assertSee('Job Order Approvals')->assertDontSee('Qualified business opportunities');
+        $this->assertNull($this->actingAs($this->manager)->get(route('admin.dashboard'))->assertOk()->viewData('approvals'));
+
+        // Rejecting needs the Head of Operations and a reason, and sends it back to the Head of Sales
+        $this->actingAs($this->manager)->post(route('execution.reject', $job), ['reason' => 'Not for me to decide'])->assertForbidden();
+        $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'no'])->assertSessionHasErrors('reason');
+        $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'Site contact and quantities are missing'])->assertSessionHasNoErrors();
+
+        $job->refresh();
+        $this->assertSame(['returned_to_sales', 'Site contact and quantities are missing', null, null], [$job->status, $job->status_reason, $job->execution_manager_id, $job->accepted_at]);
+        $this->assertSame('supervisor_approved', $request->fresh()->status);
+        $this->assertSame([SalesPipeline::CLOSING, null], [$o->fresh()->stage, $o->fresh()->outcome]);
+        $this->assertTrue(app(ApprovalService::class)->canAct($this->headOfSales, $request->fresh()));
+        $this->actingAs($this->headOfSales)->get(route('approvals.show', $request))->assertOk()->assertSee('Site contact and quantities are missing');
+        $this->actingAs($this->headOfOps)->post(route('execution.accept', $job))->assertSessionHasErrors('execution_manager_id');
+        $approvals = $this->actingAs($this->headOfOps)->get(route('admin.dashboard'))->viewData('approvals');
+        $this->assertSame([0, 0, 1], [$approvals['pending'], $approvals['approved'], $approvals['rejected']]);
+
+        // Approved again by the Head of Sales: the same job order comes back to the queue
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->assertSame(1, JobOrder::count());
+        $job->refresh();
+        $this->assertSame(['in_progress', null, $this->manager->id], [$job->status, $job->status_reason, $job->execution_manager_id]);
+
+        // Approving assigns the Execution Manager automatically
+        $this->actingAs($this->headOfOps)->post(route('execution.accept', $job))->assertSessionHasNoErrors();
+        $job->refresh();
+        $this->assertSame([$this->manager->id, $this->headOfOps->id], [$job->execution_manager_id, $job->accepted_by]);
+        $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'Too late to reject this'])->assertSessionHasErrors('reason');
+
+        $job->executionPlan()->create(['start_date' => today(), 'end_date' => today()->addWeek(), 'submitted_by' => $this->manager->id, 'submitted_at' => now()]);
+        $approvals = $this->actingAs($this->headOfOps)->get(route('admin.dashboard'))->assertSee('No job order is waiting for your approval.')->viewData('approvals');
+        $this->assertSame([0, 1, 0, 1, 1], [$approvals['pending'], $approvals['approved'], $approvals['rejected'], $approvals['plans'], $approvals['plans_to_review']]);
     }
 }

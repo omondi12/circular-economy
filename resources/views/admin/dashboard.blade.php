@@ -19,6 +19,10 @@
             </div>
         </header>
 
+        @if ($approvals)
+            <x-job-order-approvals :summary="$approvals" />
+        @endif
+
         {{-- People & RM Operations: who's operating, and how much ground is covered. --}}
         <h2 class="section-title">People &amp; RM Operations</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">

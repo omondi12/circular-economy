@@ -49,7 +49,11 @@
         </form>
     </div>
 
-    <x-business-flow :flow="$flow" title="From qualified business to execution" />
+    @if ($approvals)
+        <x-job-order-approvals :summary="$approvals" />
+    @endif
+
+    <x-business-flow :flow="$flow" title="From qualified business to execution" :qualified="false" />
 
     {{-- Operations --}}
     <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">

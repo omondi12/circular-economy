@@ -226,8 +226,11 @@ class ApprovalService
         $data = $request->data;
         $client = $request->client();
 
-        $jobOrder = JobOrder::create([
-            'number' => JobOrder::nextNumber(),
+        // Rejected by the Head of Operations and approved again: the same job order (and number) goes back to them
+        $jobOrder = $request->jobOrder()->rejectedByOperations()->first() ?? new JobOrder(['number' => JobOrder::nextNumber()]);
+        $jobOrder->fill([
+            'status_reason' => null,
+            'assigned_at' => null,
             'sales_request_id' => $request->id,
             'opportunity_id' => $opportunity?->id,
             'state_corporation_id' => $request->state_corporation_id,
@@ -254,7 +257,7 @@ class ApprovalService
             'special_requirements' => $data['special_requirements'] ?? null,
             'planned_collections' => $data['planned_collections'] ?? null,
             'stage_changed_at' => now(),
-        ]);
+        ])->save();
         $jobOrder->history()->create([
             'to_stage' => ExecutionPipeline::RECEIVED, 'to_status' => 'in_progress', 'user_id' => $approver->id,
             'note' => 'Job order approved by '.$approver->name.' for '.$client?->name.'. With the Head of Operations to accept'.($jobOrder->executionManager ? '; proposed: '.$jobOrder->executionManager->name : '').'.', 'created_at' => now(),

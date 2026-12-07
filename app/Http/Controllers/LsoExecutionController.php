@@ -6,6 +6,7 @@ use App\Models\Opportunity;
 use App\Models\User;
 use App\Services\BusinessFlow;
 use App\Services\ExecutionDashboard;
+use App\Services\ExecutionService;
 use App\Services\FinanceSummary;
 use App\Services\OrderBook;
 use Illuminate\Contracts\View\View;
@@ -26,7 +27,7 @@ class LsoExecutionController extends Controller
      */
     public const STALE_DAYS = FinanceSummary::STALE_DAYS;
 
-    public function index(Request $request, FinanceSummary $finance, ExecutionDashboard $dashboard, BusinessFlow $flow): View
+    public function index(Request $request, FinanceSummary $finance, ExecutionDashboard $dashboard, BusinessFlow $flow, ExecutionService $jobOrders): View
     {
         $filters = $this->filters($request);
         $orders = $finance->orders();
@@ -38,8 +39,12 @@ class LsoExecutionController extends Controller
             ->sort(fn ($a, $b) => ($b['stale'] <=> $a['stale']) ?: ($b['outstanding'] <=> $a['outstanding']) ?: (($b['date']?->timestamp ?? 0) <=> ($a['date']?->timestamp ?? 0)))
             ->values();
 
+        $viewer = $request->user();
+
         return view('lso-execution.index', [
             ...$dashboard->build($filters),
+            // Signed-in Head of Operations or admin only: the key-only public view has no approvals
+            'approvals' => $viewer && $jobOrders->canAssign($viewer) ? $jobOrders->approvalSummary() : null,
             'flow' => $flow->build(Opportunity::with(Opportunity::listRelations())->get(), allJobOrders: true),
             'orders' => $orders,
             'total' => $finance->totals($orders),
