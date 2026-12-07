@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Roles (2026-11-30, the boss): Execution Manager replaces Operations; Head of Sales and Head of Operations are new,
+ * Roles (2026-11-30, the boss): Execution Manager replaces Operations; Head of Sales and Head of Execution are new,
  * named as in Agent 360. An RM's LSOs outlive their account.
  */
 class ExecutionAndSalesRolesTest extends TestCase
@@ -37,7 +37,7 @@ class ExecutionAndSalesRolesTest extends TestCase
         $staff = User::factory()->create(['role' => User::ROLE_RM, 'phone_number' => '254700000953']);
 
         $this->actingAs($admin)->get(route('admin.users.edit', $staff))->assertOk()
-            ->assertSee('Execution Manager')->assertSee('Head of Sales')->assertSee('Head of Operations')->assertDontSee('value="operations"', false);
+            ->assertSee('Execution Manager')->assertSee('Head of Sales')->assertSee('Head of Execution')->assertDontSee('value="operations"', false);
 
         foreach ([User::ROLE_HEAD_OF_SALES, User::ROLE_HEAD_OF_OPERATIONS] as $role) {
             $this->actingAs($admin)->put(route('admin.users.update', $staff), ['name' => $staff->name, 'email' => $staff->email, 'phone_number' => $staff->phone_number, 'role' => $role])->assertRedirect();

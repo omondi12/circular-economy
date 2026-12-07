@@ -22,7 +22,7 @@ class JobOrder extends Model
         'execution_manager_id', 'stage', 'status', 'items', 'hazardous', 'quantity', 'unit', 'frequency', 'location',
         'site_contact', 'value_minor', 'pricing_basis', 'payment_terms', 'reference', 'reference_date', 'start_date',
         'special_requirements', 'planned_collections', 'lso_id', 'service_order_id', 'status_reason', 'legacy',
-        'assigned_at', 'accepted_at', 'accepted_by', 'stage_changed_at', 'completed_at',
+        'assigned_at', 'accepted_at', 'accepted_by', 'execution_approved_at', 'execution_approved_by', 'stage_changed_at', 'completed_at',
     ];
 
     protected function casts(): array
@@ -30,7 +30,7 @@ class JobOrder extends Model
         return [
             'lot' => 'integer', 'run' => 'integer', 'items' => 'array', 'hazardous' => 'boolean', 'quantity' => 'decimal:2', 'value_minor' => 'integer',
             'reference_date' => 'date', 'start_date' => 'date', 'planned_collections' => 'integer', 'legacy' => 'boolean',
-            'assigned_at' => 'datetime', 'accepted_at' => 'datetime', 'stage_changed_at' => 'datetime', 'completed_at' => 'datetime',
+            'assigned_at' => 'datetime', 'accepted_at' => 'datetime', 'execution_approved_at' => 'datetime', 'stage_changed_at' => 'datetime', 'completed_at' => 'datetime',
         ];
     }
 
@@ -72,6 +72,19 @@ class JobOrder extends Model
     public function executionManager(): BelongsTo
     {
         return $this->belongsTo(User::class, 'execution_manager_id');
+    }
+
+    /**
+     * The Head of Execution who approved it for execution (2026-12-07).
+     */
+    public function executionApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'execution_approved_by');
+    }
+
+    public function isExecutionApproved(): bool
+    {
+        return $this->execution_approved_at !== null;
     }
 
     public function lso(): BelongsTo
@@ -195,15 +208,23 @@ class JobOrder extends Model
     }
 
     /**
-     * Approved by the Head of Sales, waiting for the Head of Operations to approve or reject.
+     * Approved by the Head of Sales, waiting for the Head of Execution to approve or reject.
      */
     public function scopeAwaitingApproval(Builder $query): Builder
     {
-        return $query->open()->whereNull('accepted_at');
+        return $query->open()->whereNull('accepted_at')->whereNull('execution_approved_at');
     }
 
     /**
-     * Rejected by the Head of Operations and back with the Head of Sales (never accepted into execution).
+     * Approved by the Head of Execution, waiting for the Execution Admin to assign the Execution Manager (2026-12-07).
+     */
+    public function scopeAwaitingAssignment(Builder $query): Builder
+    {
+        return $query->open()->whereNull('accepted_at')->whereNotNull('execution_approved_at');
+    }
+
+    /**
+     * Rejected by the Head of Execution and back with the Head of Sales (never accepted into execution).
      */
     public function scopeRejectedByOperations(Builder $query): Builder
     {

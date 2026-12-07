@@ -21,8 +21,12 @@ use Illuminate\Validation\ValidationException;
 /**
  * One approval chain for job orders, account closings and delete requests (2026-11-30, Prompt v2 section 7):
  * the RM submits, the RM's supervisor approves, returns or rejects, then the Head of Sales decides. An admin can act
- * at either level. When approved: a job order goes to execution and the opportunity is Won; a closing sets the
+ * at every level. When approved: a job order goes to execution and the opportunity is Won; a closing sets the
  * outcome; a delete archives the client. Every step is stored and audited.
+ *
+ * Job orders (2026-12-07, the boss): after the supervisor they go to the Sales Admin, who checks them and passes them
+ * to the Head of Sales or returns them to the RM. A deactivated supervisor is skipped (supervisors were all
+ * deactivated that day, until the boss decides their part).
  */
 class ApprovalService
 {
@@ -56,17 +60,44 @@ class ApprovalService
                 'type' => $type,
                 'opportunity_id' => $opportunity?->id,
                 $client instanceof StateCorporation ? 'state_corporation_id' : 'government_entity_id' => $client->id,
-                'status' => $rm->supervisor_id ? 'submitted' : 'supervisor_approved',
+                'status' => $this->firstLevel($type, $rm),
                 'version' => 1,
                 'data' => $data,
                 'submitted_by' => $rm->id,
                 'submitted_at' => now(),
             ]);
-            $this->step($request, 'rm', 'submit', $rm, $rm->supervisor_id ? ($data['rm_comments'] ?? null) : 'No supervisor: sent straight to the Head of Sales.');
+            $this->step($request, 'rm', 'submit', $rm, $this->submitNote($request, $rm, $data['rm_comments'] ?? null));
             AuditLog::record('sales_request.submitted', $request, ['type' => $type, 'client' => $client->name]);
 
             return $request;
         });
+    }
+
+    /**
+     * Where a request starts: with the RM's supervisor if they have an active one, else the next level.
+     */
+    private function firstLevel(string $type, User $rm): string
+    {
+        return $rm->supervisor_id && $rm->supervisor?->is_active ? 'submitted' : $this->afterSupervisor($type);
+    }
+
+    /**
+     * After the supervisor: a job order goes to the Sales Admin, everything else to the Head of Sales.
+     */
+    private function afterSupervisor(string $type): string
+    {
+        return $type === 'job_order' ? 'with_sales_admin' : 'supervisor_approved';
+    }
+
+    private function submitNote(SalesRequest $request, User $rm, ?string $comments): ?string
+    {
+        if ($request->status === 'submitted') {
+            return $comments;
+        }
+        $to = $request->status === 'with_sales_admin' ? 'the Sales Admin' : 'the Head of Sales';
+        $why = $rm->supervisor_id ? 'Supervisor not active' : 'No supervisor';
+
+        return trim($why.': sent straight to '.$to.'. '.($comments ?? ''));
     }
 
     /**
@@ -84,6 +115,7 @@ class ApprovalService
     {
         return match ($request->status) {
             'submitted' => $user->isAdmin() || ($user->isSupervisor() && $request->submitter?->supervisor_id === $user->id),
+            'with_sales_admin' => $user->isAdmin() || $user->isSalesAdmin(),
             'supervisor_approved' => $user->isAdmin() || $user->isHeadOfSales(),
             default => false,
         };
@@ -99,21 +131,22 @@ class ApprovalService
     }
 
     /**
-     * Requests this user can see: their own, their team's (supervisor), every one (Head of Sales, admin).
+     * Requests this user can see: their own, their team's (supervisor), every one (Head of Sales, Sales Admin, admin).
      */
     public function visibleTo(User $user): Builder
     {
         $query = SalesRequest::query();
 
         return match (true) {
-            $user->isAdmin() || $user->isHeadOfSales() => $query,
+            $user->seesAllSales() => $query,
             $user->isSupervisor() => $query->whereIn('submitted_by', [$user->id, ...$user->rms()->pluck('id')->all()]),
             default => $query->where('submitted_by', $user->id),
         };
     }
 
     /**
-     * Approve, return or reject at the current level. Returning or rejecting needs a comment.
+     * Approve, return or reject at the current level. Returning or rejecting needs a comment. The Sales Admin passes
+     * a job order on or returns it; rejecting is for the supervisor and the Head of Sales.
      *
      * @throws ValidationException
      */
@@ -125,19 +158,27 @@ class ApprovalService
         if (! in_array($action, ['approve', 'return', 'reject'], true)) {
             throw ValidationException::withMessages(['action' => 'Choose approve, return or reject.']);
         }
+        if ($action === 'reject' && $request->status === 'with_sales_admin') {
+            throw ValidationException::withMessages(['action' => 'The Sales Admin passes a job order on or returns it to the RM; only the Head of Sales rejects it.']);
+        }
         if ($action !== 'approve' && mb_strlen(trim((string) $comment)) < 5) {
             throw ValidationException::withMessages(['comment' => 'Give the reason.']);
         }
 
         DB::transaction(function () use ($request, $user, $action, $comment) {
-            $level = $request->status === 'submitted' ? 'supervisor' : 'head_of_sales';
+            $level = match ($request->status) {
+                'submitted' => 'supervisor',
+                'with_sales_admin' => 'sales_admin',
+                default => 'head_of_sales',
+            };
             $for = $this->entitled($user, $request) ? null : $this->standingInFor($user, $request);
             $this->step($request, $level, $action, $user, ($for ? 'Standing in for '.$for->name.'. ' : '').$comment);
 
             $request->status = match (true) {
                 $action === 'return' => 'returned',
                 $action === 'reject' => 'rejected',
-                $level === 'supervisor' => 'supervisor_approved',
+                $level === 'supervisor' => $this->afterSupervisor($request->type),
+                $level === 'sales_admin' => 'supervisor_approved',
                 default => 'approved',
             };
             if (in_array($request->status, ['rejected', 'approved'], true)) {
@@ -164,14 +205,14 @@ class ApprovalService
             throw ValidationException::withMessages(['action' => 'Only a returned request can be sent again, by the RM who submitted it.']);
         }
 
-        $request->update(['data' => $data, 'version' => $request->version + 1, 'status' => $rm->supervisor_id ? 'submitted' : 'supervisor_approved', 'submitted_at' => now()]);
-        $this->step($request, 'rm', 'submit', $rm, $data['rm_comments'] ?? null);
+        $request->update(['data' => $data, 'version' => $request->version + 1, 'status' => $this->firstLevel($request->type, $rm), 'submitted_at' => now()]);
+        $this->step($request, 'rm', 'submit', $rm, $this->submitNote($request, $rm, $data['rm_comments'] ?? null));
         AuditLog::record('sales_request.resubmitted', $request, ['version' => $request->version]);
     }
 
     public function withdraw(SalesRequest $request, User $rm): void
     {
-        if ($request->submitted_by !== $rm->id || ! in_array($request->status, ['submitted', 'supervisor_approved', 'returned'], true)) {
+        if ($request->submitted_by !== $rm->id || ! in_array($request->status, [...SalesRequest::PENDING, 'returned'], true)) {
             throw ValidationException::withMessages(['action' => 'This request can no longer be withdrawn.']);
         }
 
@@ -226,11 +267,13 @@ class ApprovalService
         $data = $request->data;
         $client = $request->client();
 
-        // Rejected by the Head of Operations and approved again: the same job order (and number) goes back to them
+        // Rejected by the Head of Execution and approved again: the same job order (and number) goes back to them
         $jobOrder = $request->jobOrder()->rejectedByOperations()->first() ?? new JobOrder(['number' => JobOrder::nextNumber()]);
         $jobOrder->fill([
             'status_reason' => null,
             'assigned_at' => null,
+            'execution_approved_at' => null,
+            'execution_approved_by' => null,
             'sales_request_id' => $request->id,
             'opportunity_id' => $opportunity?->id,
             'state_corporation_id' => $request->state_corporation_id,
@@ -239,7 +282,7 @@ class ApprovalService
             'rm_id' => $request->submitted_by,
             'stage' => ExecutionPipeline::RECEIVED,
             'status' => 'in_progress',
-            // Proposed automatically; the Head of Operations accepts it (or picks someone else) before work starts
+            // Proposed automatically; the Execution Admin assigns it (or picks someone else) once the Head of Execution approves
             'execution_manager_id' => JobOrder::proposeManager()?->id,
             'items' => $data['items'] ?? null,
             'hazardous' => (bool) ($data['hazardous'] ?? false),
@@ -260,7 +303,7 @@ class ApprovalService
         ])->save();
         $jobOrder->history()->create([
             'to_stage' => ExecutionPipeline::RECEIVED, 'to_status' => 'in_progress', 'user_id' => $approver->id,
-            'note' => 'Job order approved by '.$approver->name.' for '.$client?->name.'. With the Head of Operations to accept'.($jobOrder->executionManager ? '; proposed: '.$jobOrder->executionManager->name : '').'.', 'created_at' => now(),
+            'note' => 'Job order approved by '.$approver->name.' for '.$client?->name.'. With the Head of Execution to approve'.($jobOrder->executionManager ? '; proposed: '.$jobOrder->executionManager->name : '').'.', 'created_at' => now(),
         ]);
         AuditLog::record('job_order.created', $jobOrder, ['number' => $jobOrder->number, 'client' => $client?->name, 'lot' => $jobOrder->lot]);
 

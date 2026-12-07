@@ -30,18 +30,36 @@
         </section>
     @endif
 
+    @if ($toApprove->isNotEmpty())
+        <section class="mb-6 rounded-xl border border-border bg-gold-50 p-5">
+            <h2 class="font-medium text-ink">Waiting for your approval <span class="text-ink-faint tabular-nums">{{ $toApprove->count() }}</span></h2>
+            <p class="text-xs text-ink-faint">Approved by the Head of Sales. Approve to send it to the Execution Admin to assign; open it to reject it with the reason.</p>
+            <ul class="mt-3 divide-y divide-border text-sm">
+                @foreach ($toApprove as $jo)
+                    <li class="py-3 flex flex-wrap items-center justify-between gap-3">
+                        <span><a href="{{ route('execution.show', $jo) }}" class="font-medium text-brand-700 hover:underline">{{ $jo->number }}</a> · {{ $jo->client()?->name }} · Lot {{ $jo->lot }}<span class="block text-xs text-ink-faint">From {{ $jo->rm?->name ?? '—' }} · {{ $jo->created_at->format('d M Y') }}</span></span>
+                        <form method="POST" action="{{ route('execution.approve', $jo) }}">
+                            @csrf
+                            <button class="btn btn-primary">Approve</button>
+                        </form>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     @if ($toAccept->isNotEmpty())
         <section class="mb-6 rounded-xl border border-border bg-gold-50 p-5">
-            <h2 class="font-medium text-ink">Waiting for you to accept <span class="text-ink-faint tabular-nums">{{ $toAccept->count() }}</span></h2>
-            <p class="text-xs text-ink-faint">Approved by the Head of Sales. Each has an Execution Manager proposed automatically (the one with the fewest open job orders); accept it or choose another.</p>
+            <h2 class="font-medium text-ink">Waiting to be assigned <span class="text-ink-faint tabular-nums">{{ $toAccept->count() }}</span></h2>
+            <p class="text-xs text-ink-faint">Approved by the Head of Execution. Each has an Execution Manager proposed automatically (the one with the fewest open job orders); assign it or choose another.</p>
             <ul class="mt-3 divide-y divide-border text-sm">
                 @foreach ($toAccept as $jo)
                     <li class="py-3 flex flex-wrap items-center justify-between gap-3">
-                        <span><a href="{{ route('execution.show', $jo) }}" class="font-medium text-brand-700 hover:underline">{{ $jo->number }}</a> · {{ $jo->client()?->name }} · Lot {{ $jo->lot }}<span class="block text-xs text-ink-faint">From {{ $jo->rm?->name ?? '—' }} · {{ $jo->created_at->format('d M Y') }}</span></span>
+                        <span><a href="{{ route('execution.show', $jo) }}" class="font-medium text-brand-700 hover:underline">{{ $jo->number }}</a> · {{ $jo->client()?->name }} · Lot {{ $jo->lot }}<span class="block text-xs text-ink-faint">From {{ $jo->rm?->name ?? '—' }} · approved by {{ $jo->executionApprover?->name ?? '—' }} {{ $jo->execution_approved_at?->format('d M Y') }}</span></span>
                         <form method="POST" action="{{ route('execution.accept', $jo) }}" class="flex flex-wrap items-center gap-2">
                             @csrf
                             <select name="execution_manager_id" class="field-control" aria-label="Execution Manager">@foreach ($managers as $m)<option value="{{ $m->id }}" @selected($jo->execution_manager_id === $m->id)>{{ $m->name }}{{ $jo->execution_manager_id === $m->id ? ' (proposed)' : '' }}</option>@endforeach</select>
-                            <button class="btn btn-primary">Accept</button>
+                            <button class="btn btn-primary">Assign</button>
                         </form>
                     </li>
                 @endforeach

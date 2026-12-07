@@ -9,7 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Chairman's comments (2026-12-03, the boss): an admin or the Head of Operations comments on an RM's account; only
+ * Chairman's comments (2026-12-03, the boss): an admin or the Head of Execution comments on an RM's account; only
  * that RM sees it, on their dashboard, and the writer sees when it was read.
  */
 class ChairmanCommentsTest extends TestCase

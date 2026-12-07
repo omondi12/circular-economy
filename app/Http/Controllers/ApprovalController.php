@@ -36,7 +36,7 @@ class ApprovalController extends Controller
                 ->filter(fn (SalesRequest $r) => $this->approvals->canAct($user, $r)),
             'requests' => $requests,
             'delegates' => $user->isAdmin() ? ApprovalDelegate::with(['user', 'delegate'])->whereDate('ends_on', '>=', today())->orderBy('starts_on')->get() : collect(),
-            'approvers' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_HEAD_OF_SALES])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']) : collect(),
+            'approvers' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_SALES_ADMIN, User::ROLE_HEAD_OF_SALES])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']) : collect(),
             'staff' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_HEAD_OF_SALES, User::ROLE_ADMIN])->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
         ]);
     }

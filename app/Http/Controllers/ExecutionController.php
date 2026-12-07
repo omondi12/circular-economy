@@ -45,8 +45,10 @@ class ExecutionController extends Controller
             ->orderBy('created_at')->get();
 
         return view('execution.index', [
-            'plansToReview' => $this->service->canAssign($user) ? ExecutionPlan::where('status', 'submitted')->with(['jobOrder.stateCorporation', 'jobOrder.governmentEntity', 'submitter'])->orderBy('submitted_at')->get() : collect(),
-            'toAccept' => $this->service->canAssign($user) ? JobOrder::open()->whereNull('accepted_at')->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager'])->orderBy('created_at')->get() : collect(),
+            'plansToReview' => $this->service->canApprove($user) ? ExecutionPlan::where('status', 'submitted')->with(['jobOrder.stateCorporation', 'jobOrder.governmentEntity', 'submitter'])->orderBy('submitted_at')->get() : collect(),
+            // The Head of Execution approves first (dashboard queue); the Execution Admin then assigns them here
+            'toAccept' => $this->service->canAssign($user) ? JobOrder::awaitingAssignment()->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager', 'executionApprover'])->orderBy('execution_approved_at')->get() : collect(),
+            'toApprove' => $this->service->canApprove($user) ? JobOrder::awaitingApproval()->with(['stateCorporation', 'governmentEntity', 'rm'])->orderBy('created_at')->get() : collect(),
             'jobOrders' => $jobOrders,
             'filters' => $filters,
             'managers' => User::whereIn('role', [User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS])->where('is_active', true)->orderBy('name')->get(['id', 'name']),
@@ -64,6 +66,7 @@ class ExecutionController extends Controller
             'client' => $jobOrder->client(),
             'canUpdate' => $this->service->canUpdate($user, $jobOrder),
             'canAssign' => $this->service->canAssign($user),
+            'canApprove' => $this->service->canApprove($user),
             'managers' => User::whereIn('role', [User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS])->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'categories' => WasteCategories::categoriesFor($jobOrder->lot),
             'lot' => $jobOrder->lot,
@@ -78,12 +81,22 @@ class ExecutionController extends Controller
         return back()->with('status', 'Assigned.');
     }
 
+    /**
+     * The Head of Execution approves it; the Execution Admin then assigns it.
+     */
+    public function approve(Request $request, JobOrder $jobOrder): RedirectResponse
+    {
+        $this->service->approve($jobOrder, $request->user());
+
+        return back()->with('status', $jobOrder->number.' approved. It is with the Execution Admin to assign.');
+    }
+
     public function accept(Request $request, JobOrder $jobOrder): RedirectResponse
     {
         $data = $request->validate(['execution_manager_id' => ['nullable', 'integer', 'exists:users,id']]);
         $this->service->accept($jobOrder, $request->user(), isset($data['execution_manager_id']) ? User::find($data['execution_manager_id']) : null);
 
-        return back()->with('status', 'Approved and assigned to '.$jobOrder->fresh()->executionManager?->name.'.');
+        return back()->with('status', $jobOrder->number.' assigned to '.$jobOrder->fresh()->executionManager?->name.'.');
     }
 
     public function reject(Request $request, JobOrder $jobOrder): RedirectResponse
@@ -119,7 +132,7 @@ class ExecutionController extends Controller
     }
 
     /**
-     * Ask to cancel the job order: its RM, its Execution Manager or the Head of Operations; the supervisor and the Head
+     * Ask to cancel the job order: its RM, its Execution Manager or the Head of Execution; the supervisor and the Head
      * of Sales approve (2026-11-30, the boss).
      */
     public function requestCancellation(Request $request, JobOrder $jobOrder, ApprovalService $approvals): RedirectResponse
@@ -138,7 +151,7 @@ class ExecutionController extends Controller
     }
 
     /**
-     * The Execution Manager saves the execution plan; it goes to the Head of Operations (2026-12-03, the boss).
+     * The Execution Manager saves the execution plan; it goes to the Head of Execution (2026-12-03, the boss).
      */
     public function savePlan(Request $request, JobOrder $jobOrder): RedirectResponse
     {
@@ -153,7 +166,7 @@ class ExecutionController extends Controller
         ], ['end_date.after_or_equal' => 'The end date cannot be before the start date.']);
         $this->service->savePlan($jobOrder, $data, $request->user());
 
-        return back()->with('status', 'Execution plan saved and sent to the Head of Operations.');
+        return back()->with('status', 'Execution plan saved and sent to the Head of Execution.');
     }
 
     public function reviewPlan(Request $request, ExecutionPlan $plan): RedirectResponse

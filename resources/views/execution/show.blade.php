@@ -43,7 +43,7 @@
         </section>
     @endif
 
-    {{-- Execution plan (2026-12-03, the boss): made by the Execution Manager, reviewed by the Head of Operations; its dates are the SLA --}}
+    {{-- Execution plan (2026-12-03, the boss): made by the Execution Manager, reviewed by the Head of Execution; its dates are the SLA --}}
     @php
         $plan = $jo->executionPlan;
         $sla = $jo->slaDates();
@@ -88,10 +88,10 @@
                 <div class="text-xs text-ink-faint" style="grid-column: 1 / -1">
                     Sent by {{ $plan->submitter?->name ?? '—' }} on {{ $plan->submitted_at->format('d M Y H:i') }}@if ($plan->reviewed_at) · {{ $plan->status === 'approved' ? 'Approved' : 'Returned' }} by {{ $plan->reviewer?->name ?? '—' }} on {{ $plan->reviewed_at->format('d M Y H:i') }}@endif
                 </div>
-                @if ($plan->review_comment)<div style="grid-column: 1 / -1" class="rounded-lg bg-gold-50 px-3 py-2"><dt class="text-ink-faint">Head of Operations</dt><dd class="whitespace-pre-line">{{ $plan->review_comment }}</dd></div>@endif
+                @if ($plan->review_comment)<div style="grid-column: 1 / -1" class="rounded-lg bg-gold-50 px-3 py-2"><dt class="text-ink-faint">Head of Execution</dt><dd class="whitespace-pre-line">{{ $plan->review_comment }}</dd></div>@endif
             </dl>
 
-            @if ($canAssign && $plan->isPending())
+            @if ($canApprove && $plan->isPending())
                 <form method="POST" action="{{ route('execution.plan.review', $plan) }}" class="mt-4 flex flex-wrap items-end gap-3">
                     @csrf
                     <div class="flex-1"><label for="plan_comment" class="field-label">Comment (needed to return it)</label><input type="text" id="plan_comment" name="comment" maxlength="2000" class="field-control"></div>
@@ -127,21 +127,35 @@
                     @if ($errors->hasAny(['start_date', 'end_date', 'collaborators', 'notes', 'milestones']))
                         <p class="text-sm text-red-700">{{ $errors->first('start_date') ?: $errors->first('end_date') ?: $errors->first('collaborators') ?: $errors->first('notes') ?: $errors->first('milestones') }}</p>
                     @endif
-                    <button class="btn btn-primary self-start">Save and send to the Head of Operations</button>
+                    <button class="btn btn-primary self-start">Save and send to the Head of Execution</button>
                 </form>
             </details>
         @endif
     </section>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-        @if ($canAssign && ! $jo->isAccepted() && $jo->isOpen())
+        @if ($canApprove && ! $jo->isExecutionApproved() && ! $jo->isAccepted() && $jo->isOpen())
+            <div class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-col gap-3" x-data="{ rejecting: false }">
+                <h2 class="font-medium text-ink">Waiting for your approval</h2>
+                <div class="flex flex-wrap gap-2">
+                    <form method="POST" action="{{ route('execution.approve', $jo) }}">@csrf<button class="btn btn-primary">Approve for execution</button></form>
+                    <button type="button" class="btn btn-secondary" x-on:click="rejecting = ! rejecting" x-bind:aria-expanded="rejecting">Reject</button>
+                </div>
+                <form method="POST" action="{{ route('execution.reject', $jo) }}" x-show="rejecting" x-cloak class="flex flex-col gap-2">
+                    @csrf
+                    <label for="reject_reason" class="field-label">Why is it rejected?</label>
+                    <input id="reject_reason" name="reason" required minlength="5" maxlength="1000" class="field-control" placeholder="The Head of Sales sees this">
+                    <button class="btn btn-danger self-start">Reject and send back</button>
+                </form>
+            </div>
+        @elseif ($canAssign && $jo->isExecutionApproved() && ! $jo->isAccepted() && $jo->isOpen())
             <form method="POST" action="{{ route('execution.accept', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">
                 @csrf
-                <div class="flex-1"><label for="accept_manager" class="field-label">Accept and send to</label><select id="accept_manager" name="execution_manager_id" class="field-control">@foreach ($managers as $m)<option value="{{ $m->id }}" @selected($jo->execution_manager_id === $m->id)>{{ $m->name }}{{ $jo->execution_manager_id === $m->id ? ' (proposed)' : '' }}</option>@endforeach</select></div>
-                <button class="btn btn-primary">Accept</button>
+                <div class="flex-1"><label for="accept_manager" class="field-label">Approved by {{ $jo->executionApprover?->name ?? 'the Head of Execution' }}. Assign to</label><select id="accept_manager" name="execution_manager_id" class="field-control">@foreach ($managers as $m)<option value="{{ $m->id }}" @selected($jo->execution_manager_id === $m->id)>{{ $m->name }}{{ $jo->execution_manager_id === $m->id ? ' (proposed)' : '' }}</option>@endforeach</select></div>
+                <button class="btn btn-primary">Assign</button>
             </form>
-        @elseif (! $jo->isAccepted())
-            <p class="text-sm text-ink-muted">Waiting for the Head of Operations to accept{{ $jo->executionManager ? ' (proposed: '.$jo->executionManager->name.')' : '' }}.</p>
+        @elseif (! $jo->isAccepted() && $jo->isOpen())
+            <p class="text-sm text-ink-muted">{{ $jo->isExecutionApproved() ? 'Approved by '.($jo->executionApprover?->name ?? 'the Head of Execution').'. Waiting for the Execution Admin to assign it' : 'Waiting for the Head of Execution to approve' }}{{ $jo->executionManager ? ' (proposed: '.$jo->executionManager->name.')' : '' }}.</p>
         @endif
         @if ($canAssign && $jo->isAccepted())
             <form method="POST" action="{{ route('execution.assign', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">

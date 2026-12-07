@@ -33,7 +33,7 @@ class OpportunityService
         $query = Opportunity::query();
 
         return match (true) {
-            $user->isAdmin() || $user->isHeadOfSales() || $user->isOfficeAdmin() => $query,
+            $user->seesAllSales() || $user->isOfficeAdmin() => $query,
             $user->isSupervisor() => $query->ownedBy([$user->id, ...$user->rms()->pluck('id')->all()]),
             $user->isRm() => $query->ownedBy([$user->id]),
             default => $query->whereRaw('1 = 0'),
@@ -60,8 +60,8 @@ class OpportunityService
 
     public function canSee(User $user, Opportunity $opportunity): bool
     {
-        return $user->isAdmin() || $user->isHeadOfSales() || $user->isOfficeAdmin()
-            || $user->isHeadOfOperations() || $user->isExecutionManager() || $this->canManage($user, $opportunity);
+        return $user->seesAllSales() || $user->isOfficeAdmin()
+            || $user->isHeadOfOperations() || $user->isExecutionAdmin() || $user->isExecutionManager() || $this->canManage($user, $opportunity);
     }
 
     /**

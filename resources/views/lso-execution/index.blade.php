@@ -57,7 +57,7 @@
 
     {{-- Operations --}}
     <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-        <x-stat-tile label="Job orders" icon="document" tone="violet" :value="number_format($totals['count'])" :hint="$totals['new'].' new, '.$totals['unassigned'].' waiting for the Head of Operations'" />
+        <x-stat-tile label="Job orders" icon="document" tone="violet" :value="number_format($totals['count'])" :hint="$totals['new'].' new, '.$totals['unassigned'].' waiting for the Head of Execution'" />
         <x-stat-tile label="In progress" icon="refresh" tone="green" :value="number_format($totals['in_progress'])" :hint="$totals['on_hold'].' on hold'" />
         <x-stat-tile label="Completed" icon="circle-check" tone="teal" :value="number_format($totals['completed'])" :hint="'Handed to Finance. '.$totals['closed'].' cancelled or returned'" />
         <x-stat-tile label="Stalled" icon="alert-triangle" tone="rose" :value="number_format($totals['stalled'])" :hint="'No stage movement in '.\App\Support\ExecutionPipeline::STALE_DAYS.'+ days'" />

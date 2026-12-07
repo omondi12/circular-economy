@@ -168,7 +168,7 @@ class Agent360Records
                     $this->field('category', 'Category', $category),
                     $this->field('lot', 'Lot', $j->lot === 1 ? 'Lot 1 · Sale of disposal items' : 'Lot 2 · Disposal services'),
                     $this->field('stage', 'Execution stage', $j->stageLabel()),
-                    $this->field('execution_manager', 'Execution Manager', $j->executionManager?->name ?? ($j->isAccepted() ? null : 'Waiting for the Head of Operations')),
+                    $this->field('execution_manager', 'Execution Manager', $j->executionManager?->name ?? ($j->isAccepted() ? null : 'Waiting for the Head of Execution')),
                     $this->field('value', 'Value', self::kes((int) $j->value_minor), 'money'),
                 ],
             );

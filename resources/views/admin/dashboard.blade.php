@@ -69,7 +69,7 @@
             <a href="{{ route('lso-execution.index') }}" class="text-sm text-brand-700 hover:text-brand-800 font-medium whitespace-nowrap">Execution dashboard →</a>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
-            <x-stat-tile label="Job orders" icon="document" tone="violet" :value="number_format($execution['count'])" :hint="number_format($jobOrdersAwaitingApproval).' waiting for approval · '.number_format($execution['unassigned']).' for the Head of Operations'" :href="route('execution.index')" />
+            <x-stat-tile label="Job orders" icon="document" tone="violet" :value="number_format($execution['count'])" :hint="number_format($jobOrdersAwaitingApproval).' waiting for approval · '.number_format($execution['unassigned']).' for the Head of Execution'" :href="route('execution.index')" />
             <x-stat-tile label="In progress" icon="refresh" tone="green" :value="number_format($execution['in_progress'])" :hint="number_format($execution['on_hold']).' on hold'" :href="route('execution.index', ['status' => 'in_progress'])" />
             <x-stat-tile label="Stalled" icon="alert-triangle" tone="rose" :value="number_format($execution['stalled'])" :hint="'No stage movement in '.\App\Support\ExecutionPipeline::STALE_DAYS.'+ days'" :href="route('lso-execution.index')" />
             <x-stat-tile label="Completed" icon="circle-check" tone="teal" :value="number_format($execution['completed'])" :hint="'Handed to Finance · '.number_format($execution['closed']).' cancelled or returned'" :href="route('execution.index', ['status' => 'completed'])" />

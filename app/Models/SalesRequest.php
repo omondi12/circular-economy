@@ -17,7 +17,7 @@ class SalesRequest extends Model
     public const TYPES = ['job_order' => 'Job order', 'job_order_cancel' => 'Cancel a job order', 'closing' => 'Account closing', 'delete' => 'Delete account'];
 
     public const STATUSES = [
-        'draft' => 'Draft', 'submitted' => 'With the supervisor', 'supervisor_approved' => 'With the Head of Sales',
+        'draft' => 'Draft', 'submitted' => 'With the supervisor', 'with_sales_admin' => 'With the Sales Admin', 'supervisor_approved' => 'With the Head of Sales',
         'returned' => 'Returned to the RM', 'rejected' => 'Rejected', 'approved' => 'Approved', 'withdrawn' => 'Withdrawn',
     ];
 
@@ -25,6 +25,9 @@ class SalesRequest extends Model
      * Days a level has to decide before the request is overdue (Prompt v2: two working days).
      */
     public const SLA_WORKING_DAYS = 2;
+
+    /** Waiting for a decision: with the supervisor, the Sales Admin (job orders) or the Head of Sales. */
+    public const PENDING = ['submitted', 'with_sales_admin', 'supervisor_approved'];
 
     protected $fillable = ['type', 'opportunity_id', 'state_corporation_id', 'government_entity_id', 'status', 'version', 'data', 'submitted_by', 'submitted_at', 'decided_at'];
 
@@ -70,7 +73,7 @@ class SalesRequest extends Model
 
     public function isPending(): bool
     {
-        return in_array($this->status, ['submitted', 'supervisor_approved'], true);
+        return in_array($this->status, self::PENDING, true);
     }
 
     /**
@@ -85,6 +88,6 @@ class SalesRequest extends Model
 
     public function scopePending(Builder $query): Builder
     {
-        return $query->whereIn('status', ['submitted', 'supervisor_approved']);
+        return $query->whereIn('status', self::PENDING);
     }
 }

@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Execution of approved job orders (2026-11-30, Prompt v2 section 8), owned by the Head of Operations and the
+ * Execution of approved job orders (2026-11-30, Prompt v2 section 8), owned by the Head of Execution and the
  * Execution Managers. Collections are recorded here now, by the Execution Manager, still credited to the job order's
  * RM. A Lot 1 LSO is registered at value 0 and the auction sets its value.
  */
@@ -30,7 +30,7 @@ class ExecutionService
     public function __construct(private readonly LotPricingService $pricing) {}
 
     /**
-     * Job orders a user sees: an Execution Manager their own and unassigned ones; the Head of Operations, the Head of
+     * Job orders a user sees: an Execution Manager their own and unassigned ones; the Head of Execution, the Head of
      * Sales and admins every one; an RM or supervisor their own clients' (read only).
      */
     public function visibleTo(User $user): Builder
@@ -38,8 +38,8 @@ class ExecutionService
         $query = JobOrder::query();
 
         return match (true) {
-            $user->isAdmin() || $user->isHeadOfOperations() || $user->isOfficeAdmin() => $query,
-            $user->isHeadOfSales() => $query->whereNotNull('opportunity_id'), // the job orders their sales produced, read only
+            $user->isAdmin() || $user->isHeadOfOperations() || $user->isExecutionAdmin() || $user->isOfficeAdmin() => $query,
+            $user->seesAllSales() => $query->whereNotNull('opportunity_id'), // the job orders their sales produced, read only
             $user->isExecutionManager() => $query->where('execution_manager_id', $user->id)->whereNotNull('accepted_at'),
             $user->isSupervisor() => $query->whereIn('rm_id', [$user->id, ...$user->rms()->pluck('id')->all()]),
             default => $query->where('rm_id', $user->id),
@@ -47,26 +47,48 @@ class ExecutionService
     }
 
     /**
-     * May update this job order: its Execution Manager, the Head of Operations, an admin.
+     * May update this job order: its Execution Manager, the Head of Execution, an admin.
      */
     public function canUpdate(User $user, JobOrder $jobOrder): bool
     {
         if (! $jobOrder->isAccepted()) {
-            return false; // the Head of Operations accepts it first
+            return false; // approved by the Head of Execution and assigned first
         }
 
-        return $user->isAdmin() || $user->isHeadOfOperations() || ($user->isExecutionManager() && $jobOrder->execution_manager_id === $user->id);
+        return $user->isAdmin() || $user->isHeadOfOperations() || $user->isExecutionAdmin() || ($user->isExecutionManager() && $jobOrder->execution_manager_id === $user->id);
     }
 
     /**
-     * The Head of Operations accepts an approved job order and sends it to the proposed Execution Manager, or to
-     * another one (2026-11-30, the boss).
+     * The Head of Execution approves a job order the Head of Sales approved (2026-12-07, the boss): it then waits for
+     * the Execution Admin to assign its Execution Manager.
+     *
+     * @throws ValidationException
+     */
+    public function approve(JobOrder $jobOrder, User $actor): void
+    {
+        $this->authorize($this->canApprove($actor), 'Only the Head of Execution or an admin approves job orders for execution.');
+        if ($jobOrder->isExecutionApproved() || $jobOrder->isAccepted() || ! $jobOrder->isOpen()) {
+            throw ValidationException::withMessages(['execution_manager_id' => 'This job order is no longer waiting for approval.']);
+        }
+
+        $jobOrder->update(['execution_approved_at' => now(), 'execution_approved_by' => $actor->id]);
+        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Approved for execution by '.$actor->name.'. With the Execution Admin to assign the Execution Manager.');
+        AuditLog::record('job_order.execution_approved', $jobOrder, ['number' => $jobOrder->number]);
+    }
+
+    /**
+     * The Execution Admin assigns a job order the Head of Execution approved to the proposed Execution Manager, or to
+     * another one, and it goes into execution (2026-12-07, the boss). The Head of Execution or an admin may also do it
+     * for one they have not approved yet: that approves it too.
      */
     public function accept(JobOrder $jobOrder, User $actor, ?User $manager = null): void
     {
-        $this->authorize($this->canAssign($actor), 'Only the Head of Operations or an admin accepts job orders.');
+        $this->authorize($this->canAssign($actor), 'Only the Execution Admin, the Head of Execution or an admin assigns job orders.');
         if ($jobOrder->isAccepted() || ! $jobOrder->isOpen()) {
-            throw ValidationException::withMessages(['execution_manager_id' => 'This job order is no longer waiting for approval.']);
+            throw ValidationException::withMessages(['execution_manager_id' => 'This job order is no longer waiting to be assigned.']);
+        }
+        if (! $jobOrder->isExecutionApproved() && ! $this->canApprove($actor)) {
+            throw ValidationException::withMessages(['execution_manager_id' => 'The Head of Execution has not approved this job order yet.']);
         }
 
         // Approved without choosing (2026-12-07, the boss): the proposed Execution Manager if still active, otherwise
@@ -77,13 +99,17 @@ class ExecutionService
             throw ValidationException::withMessages(['execution_manager_id' => 'There is no active Execution Manager to assign it to: add one in Team Accounts first.']);
         }
 
-        $jobOrder->update(['execution_manager_id' => $manager->id, 'assigned_at' => now(), 'accepted_at' => now(), 'accepted_by' => $actor->id]);
-        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, 'Approved by '.$actor->name.' and assigned to '.$manager->name);
+        $approvedNow = ! $jobOrder->isExecutionApproved();
+        $jobOrder->update([
+            'execution_manager_id' => $manager->id, 'assigned_at' => now(), 'accepted_at' => now(), 'accepted_by' => $actor->id,
+            ...($approvedNow ? ['execution_approved_at' => now(), 'execution_approved_by' => $actor->id] : []),
+        ]);
+        $this->history($jobOrder, $jobOrder->stage, $jobOrder->status, $actor, ($approvedNow ? 'Approved by '.$actor->name.' and assigned' : 'Assigned by '.$actor->name).' to '.$manager->name);
         AuditLog::record('job_order.accepted', $jobOrder, ['number' => $jobOrder->number, 'manager' => $manager->name]);
     }
 
     /**
-     * The Head of Operations rejects a job order waiting for approval (2026-12-07, the boss), with the reason. It goes
+     * The Head of Execution rejects a job order not yet in execution (2026-12-07, the boss), with the reason. It goes
      * back to the Head of Sales: the request waits for their decision again and the opportunity is open at Closing. If
      * the Head of Sales approves it again, the same job order comes back here (ApprovalService::createJobOrder).
      *
@@ -91,7 +117,7 @@ class ExecutionService
      */
     public function reject(JobOrder $jobOrder, User $actor, string $reason): void
     {
-        $this->authorize($this->canAssign($actor), 'Only the Head of Operations or an admin rejects job orders.');
+        $this->authorize($this->canApprove($actor), 'Only the Head of Execution or an admin rejects job orders.');
         if ($jobOrder->isAccepted() || ! $jobOrder->isOpen()) {
             throw ValidationException::withMessages(['reason' => 'This job order is no longer waiting for approval.']);
         }
@@ -100,7 +126,7 @@ class ExecutionService
         }
 
         DB::transaction(function () use ($jobOrder, $actor, $reason) {
-            $jobOrder->update(['status' => 'returned_to_sales', 'status_reason' => $reason, 'execution_manager_id' => null, 'assigned_at' => null]);
+            $jobOrder->update(['status' => 'returned_to_sales', 'status_reason' => $reason, 'execution_manager_id' => null, 'assigned_at' => null, 'execution_approved_at' => null, 'execution_approved_by' => null]);
             $this->history($jobOrder, $jobOrder->stage, 'returned_to_sales', $actor, 'Rejected by '.$actor->name.' and sent back to the Head of Sales: '.$reason);
             AuditLog::record('job_order.rejected', $jobOrder, ['number' => $jobOrder->number, 'reason' => $reason]);
 
@@ -108,18 +134,18 @@ class ExecutionService
                 $request->update(['status' => 'supervisor_approved', 'decided_at' => null]);
                 $request->steps()->create([
                     'level' => 'head_of_operations', 'action' => 'reject', 'user_id' => $actor->id,
-                    'comment' => 'Job order '.$jobOrder->number.' rejected by the Head of Operations: '.$reason, 'version' => $request->version, 'created_at' => now(),
+                    'comment' => 'Job order '.$jobOrder->number.' rejected by the Head of Execution: '.$reason, 'version' => $request->version, 'created_at' => now(),
                 ]);
             }
-            $jobOrder->opportunity?->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => null], 'system', 'Job order '.$jobOrder->number.' rejected by the Head of Operations: '.$reason, $actor->id);
+            $jobOrder->opportunity?->moveTo(['stage' => SalesPipeline::CLOSING, 'outcome' => null], 'system', 'Job order '.$jobOrder->number.' rejected by the Head of Execution: '.$reason, $actor->id);
         });
     }
 
     /**
-     * The Head of Operations' approval queue and its figures: job orders waiting for approval, approved, rejected and
+     * The Head of Execution' approval queue and its figures: job orders waiting for approval, approved, rejected and
      * still with the Head of Sales, and the execution plans the Execution Managers sent.
      *
-     * @return array{queue: \Illuminate\Support\Collection<int, JobOrder>, approved: int, pending: int, rejected: int, plans: int, plans_to_review: int, plans_approved: int}
+     * @return array{queue: \Illuminate\Support\Collection<int, JobOrder>, to_assign: \Illuminate\Support\Collection<int, JobOrder>, managers: \Illuminate\Support\Collection<int, User>, approved: int, pending: int, rejected: int, plans: int, plans_to_review: int, plans_approved: int}
      */
     public function approvalSummary(): array
     {
@@ -127,6 +153,8 @@ class ExecutionService
 
         return [
             'queue' => JobOrder::awaitingApproval()->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager'])->orderBy('created_at')->get(),
+            'managers' => User::whereIn('role', [User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS])->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'to_assign' => JobOrder::awaitingAssignment()->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager', 'executionApprover'])->orderBy('execution_approved_at')->get(),
             'approved' => JobOrder::whereNotNull('accepted_at')->count(),
             'pending' => JobOrder::awaitingApproval()->count(),
             'rejected' => JobOrder::rejectedByOperations()->count(),
@@ -136,14 +164,25 @@ class ExecutionService
         ];
     }
 
-    public function canAssign(User $user): bool
+    /**
+     * Approves or rejects job orders for execution, and reviews execution plans: the Head of Execution, an admin.
+     */
+    public function canApprove(User $user): bool
     {
         return $user->isAdmin() || $user->isHeadOfOperations();
     }
 
+    /**
+     * Assigns (and reassigns) Execution Managers: the Execution Admin, the Head of Execution, an admin.
+     */
+    public function canAssign(User $user): bool
+    {
+        return $this->canApprove($user) || $user->isExecutionAdmin();
+    }
+
     public function assign(JobOrder $jobOrder, User $manager, User $actor): void
     {
-        $this->authorize($this->canAssign($actor), 'Only the Head of Operations or an admin assigns job orders.');
+        $this->authorize($this->canAssign($actor), 'Only the Execution Admin, the Head of Execution or an admin assigns job orders.');
         if (! $manager->isExecutionManager() && ! $manager->isHeadOfOperations()) {
             throw ValidationException::withMessages(['execution_manager_id' => 'Choose an Execution Manager.']);
         }
@@ -166,7 +205,7 @@ class ExecutionService
      */
     public function advance(JobOrder $jobOrder, User $actor, ?string $note, ?UploadedFile $document = null): void
     {
-        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Execution updates it.');
         if ($jobOrder->status !== 'in_progress') {
             throw ValidationException::withMessages(['stage' => 'The job order is '.strtolower($jobOrder->statusLabel()).'.']);
         }
@@ -208,7 +247,7 @@ class ExecutionService
      */
     public function setStatus(JobOrder $jobOrder, string $status, User $actor, string $reason): void
     {
-        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Execution updates it.');
         // Cancelling goes through approval (requestCancellation), not here
         $allowed = ['on_hold', 'in_progress', 'returned_to_sales'];
         if (! in_array($status, $allowed, true) || ! $jobOrder->isOpen() || $status === $jobOrder->status) {
@@ -235,7 +274,7 @@ class ExecutionService
      */
     public function startNextRun(JobOrder $jobOrder, User $actor): JobOrder
     {
-        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Execution updates it.');
         $first = $jobOrder->parent ?? $jobOrder;
         $latest = $first->runs()->orderByDesc('run')->first() ?? $first;
         if ($latest->status !== 'completed') {
@@ -270,7 +309,7 @@ class ExecutionService
      */
     public function registerOrder(JobOrder $jobOrder, array $data, ?UploadedFile $document, User $actor): void
     {
-        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Execution updates it.');
         if ($jobOrder->lso_id || $jobOrder->service_order_id) {
             throw ValidationException::withMessages(['reference' => 'The order is already registered.']);
         }
@@ -320,7 +359,7 @@ class ExecutionService
      */
     public function setAuctionValue(JobOrder $jobOrder, int $kes, User $actor): void
     {
-        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Execution updates it.');
         if ($jobOrder->lot !== 1 || ! $jobOrder->lso) {
             throw ValidationException::withMessages(['value' => 'Register the LSO first; the auction value is for Lot 1.']);
         }
@@ -342,7 +381,7 @@ class ExecutionService
      */
     public function recordCollection(JobOrder $jobOrder, array $data, User $actor): Collection
     {
-        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Operations updates it.');
+        $this->authorize($this->canUpdate($actor, $jobOrder), 'Only the job order\'s Execution Manager or the Head of Execution updates it.');
         $lot = $jobOrder->lot;
         $subcategory = WasteCategories::hasSubcategories($lot) ? ($data['subcategory'] ?? null) : null;
 
@@ -487,11 +526,11 @@ class ExecutionService
     }
 
     /**
-     * The Head of Operations approves the plan or returns it with a comment.
+     * The Head of Execution approves the plan or returns it with a comment.
      */
     public function reviewPlan(ExecutionPlan $plan, User $actor, string $action, ?string $comment): void
     {
-        $this->authorize($this->canAssign($actor), 'Only the Head of Operations reviews execution plans.');
+        $this->authorize($this->canApprove($actor), 'Only the Head of Execution reviews execution plans.');
         if (! $plan->isPending()) {
             throw ValidationException::withMessages(['action' => 'This plan has already been reviewed.']);
         }

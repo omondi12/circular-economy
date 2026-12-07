@@ -88,7 +88,7 @@ class AdminController extends Controller
             ->count();
 
         return view('admin.dashboard', [
-            // The Head of Operations' approval queue and figures, first thing on their landing page (2026-12-07)
+            // The Head of Execution' approval queue and figures, first thing on their landing page (2026-12-07)
             'approvals' => $jobOrders->canAssign($viewer) ? $jobOrders->approvalSummary() : null,
             'isSupervisor' => $isSupervisor,
             // Operations gets the same dashboard as Admin/Supervisor

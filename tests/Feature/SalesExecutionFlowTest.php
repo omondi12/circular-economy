@@ -35,6 +35,10 @@ class SalesExecutionFlowTest extends TestCase
 
     private User $headOfOps;
 
+    private User $salesAdmin;
+
+    private User $executionAdmin;
+
     private User $supervisor;
 
     private User $rm;
@@ -58,6 +62,8 @@ class SalesExecutionFlowTest extends TestCase
         $this->admin = $make(User::ROLE_ADMIN, 'Admin');
         $this->headOfSales = $make(User::ROLE_HEAD_OF_SALES, 'Hannah Head of Sales');
         $this->headOfOps = $make(User::ROLE_HEAD_OF_OPERATIONS, 'Oscar Head of Ops');
+        $this->salesAdmin = $make(User::ROLE_SALES_ADMIN, 'Josephine Sales Admin');
+        $this->executionAdmin = $make(User::ROLE_EXECUTION_ADMIN, 'Joy Execution Admin');
         $this->supervisor = $make(User::ROLE_SUPERVISOR, 'Allan Sifuna');
         $this->rm = $make(User::ROLE_RM, 'Grace Wambui', ['supervisor_id' => $this->supervisor->id]);
         $this->otherRm = $make(User::ROLE_RM, 'Zamar Muthoni', ['supervisor_id' => $this->supervisor->id]);
@@ -124,7 +130,7 @@ class SalesExecutionFlowTest extends TestCase
         $this->assertNull($saved->milestones[1]['due_date']);
         $this->assertFalse($jo->fresh()->slaBreached()); // the plan's dates are the SLA now
 
-        // To the Head of Operations
+        // To the Head of Execution
         $this->actingAs($this->headOfOps)->get(route('execution.index'))->assertOk()->assertSee('Execution plans to review')->assertSee('JO-2026-0001');
         $this->actingAs($this->manager)->post(route('execution.plan.review', $saved), ['action' => 'approve'])->assertForbidden();
         $this->actingAs($this->headOfOps)->post(route('execution.plan.review', $saved), ['action' => 'return'])->assertSessionHasErrors('comment');
@@ -187,14 +193,15 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->rm)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
         $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
 
         $jobOrder = JobOrder::sole();
         $this->assertSame(['received', 'in_progress', 1, 0, $this->rm->id], [$jobOrder->stage, $jobOrder->status, $jobOrder->lot, $jobOrder->value_minor, $jobOrder->rm_id]);
         $this->assertSame(SalesPipeline::WON, $o->fresh()->outcome);
-        $this->assertSame(['submit', 'approve', 'approve'], $request->fresh()->steps->pluck('action')->all());
+        $this->assertSame(['submit', 'approve', 'approve', 'approve'], $request->fresh()->steps->pluck('action')->all());
 
-        // Execution: the Head of Operations assigns; only the assigned Execution Manager updates
+        // Execution: the Head of Execution assigns; only the assigned Execution Manager updates
         $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertForbidden();
         $this->actingAs($this->headOfOps)->post(route('execution.assign', $jobOrder), ['execution_manager_id' => $this->manager->id])->assertSessionHasNoErrors();
         $this->actingAs($this->manager)->post(route('execution.advance', $jobOrder))->assertSessionHasNoErrors();
@@ -314,7 +321,8 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->rm)->post(route('approvals.store'), [...$fields, 'value' => 3_864_000])->assertSessionHasNoErrors();
         $request = SalesRequest::sole();
         $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
-        $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors(); // as the Sales Admin
+        $this->actingAs($this->admin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors(); // as the Head of Sales
         $job = JobOrder::sole();
         $this->assertSame($this->manager->id, $job->execution_manager_id); // proposed automatically
         $this->actingAs($this->manager)->get(route('execution.index'))->assertDontSee($job->number); // not accepted yet
@@ -445,14 +453,15 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->supervisor)->get(route('approvals.attachment', [$request, 1]))->assertOk();
 
         $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve']);
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
 
-        // Proposed to the Execution Manager with fewer open job orders; the Head of Operations accepts or changes it
+        // Proposed to the Execution Manager with fewer open job orders; the Head of Execution approves and assigns it in one go
         $job = JobOrder::where('sales_request_id', $request->id)->sole();
         $this->assertSame([$other->id, null], [$job->execution_manager_id, $job->accepted_at]);
         $this->actingAs($other)->get(route('execution.index'))->assertOk()->assertDontSee($job->number);
-        $this->actingAs($this->headOfOps)->get(route('execution.index'))->assertOk()->assertSee('Waiting for you to accept')->assertSee($job->number);
-        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('Waiting for the Head of Operations');
+        $this->actingAs($this->headOfOps)->get(route('execution.index'))->assertOk()->assertSee('Waiting for your approval')->assertSee($job->number);
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('Waiting for the Head of Execution');
         $this->actingAs($this->headOfOps)->post(route('execution.accept', $job), ['execution_manager_id' => $this->manager->id])->assertSessionHasNoErrors();
         $job->refresh();
         $this->assertSame([$this->manager->id, $this->headOfOps->id], [$job->execution_manager_id, $job->accepted_by]);
@@ -492,17 +501,18 @@ class SalesExecutionFlowTest extends TestCase
         ])->assertSessionHasNoErrors();
         $request = SalesRequest::sole();
         $this->actingAs($this->supervisor)->post(route('approvals.act', $request), ['action' => 'approve']);
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve']);
         $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
         $job = JobOrder::sole();
 
-        // The queue and its figures are on the Head of Operations' landing page and the execution dashboard
+        // The queue and its figures are on the Head of Execution' landing page and the execution dashboard
         $approvals = $this->actingAs($this->headOfOps)->get(route('admin.dashboard'))->assertOk()
             ->assertSee('Job Order Approvals')->assertSee('Waiting for your approval')->assertSee($job->number)->viewData('approvals');
         $this->assertSame([1, 0, 0, 0], [$approvals['pending'], $approvals['approved'], $approvals['rejected'], $approvals['plans']]);
         $this->actingAs($this->headOfOps)->get(route('lso-execution.index'))->assertOk()->assertSee('Job Order Approvals')->assertDontSee('Qualified business opportunities');
         $this->assertNull($this->actingAs($this->manager)->get(route('admin.dashboard'))->assertOk()->viewData('approvals'));
 
-        // Rejecting needs the Head of Operations and a reason, and sends it back to the Head of Sales
+        // Rejecting needs the Head of Execution and a reason, and sends it back to the Head of Sales
         $this->actingAs($this->manager)->post(route('execution.reject', $job), ['reason' => 'Not for me to decide'])->assertForbidden();
         $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'no'])->assertSessionHasErrors('reason');
         $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'Site contact and quantities are missing'])->assertSessionHasNoErrors();
@@ -532,5 +542,64 @@ class SalesExecutionFlowTest extends TestCase
         $job->executionPlan()->create(['start_date' => today(), 'end_date' => today()->addWeek(), 'submitted_by' => $this->manager->id, 'submitted_at' => now()]);
         $approvals = $this->actingAs($this->headOfOps)->get(route('admin.dashboard'))->assertSee('No job order is waiting for your approval.')->viewData('approvals');
         $this->assertSame([0, 1, 0, 1, 1], [$approvals['pending'], $approvals['approved'], $approvals['rejected'], $approvals['plans'], $approvals['plans_to_review']]);
+    }
+
+    public function test_a_job_order_goes_through_the_sales_admin_head_of_sales_head_of_execution_and_execution_admin(): void
+    {
+        // Supervisors were deactivated (2026-12-07): the supervisor step is skipped, straight to the Sales Admin
+        $this->supervisor->update(['is_active' => false]);
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 2]);
+        $send = fn () => $this->actingAs($this->rm)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
+            'value' => 250_000, 'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed',
+        ])->assertSessionHasNoErrors();
+        $send();
+        $request = SalesRequest::sole();
+        $this->assertSame('with_sales_admin', $request->status);
+        $this->assertStringContainsString('Supervisor not active', $request->steps()->first()->comment);
+
+        // The Sales Admin sees it first and lands on Approvals; the Head of Sales cannot act yet
+        $this->assertSame('approvals.index', $this->salesAdmin->homeRouteName());
+        $this->actingAs($this->salesAdmin)->get(route('approvals.index'))->assertOk()->assertSee('Kenya Power');
+        $this->actingAs($this->salesAdmin)->get(route('approvals.show', $request))->assertOk()->assertSee('Pass to the Head of Sales')->assertDontSee('value="reject"', false);
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
+
+        // The Sales Admin returns or passes it on, but does not reject
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'reject', 'comment' => 'Not ours to do'])->assertSessionHasErrors('action');
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'return', 'comment' => 'Attach the service order'])->assertSessionHasNoErrors();
+        $this->assertSame('returned', $request->fresh()->status);
+        $this->actingAs($this->rm)->put(route('approvals.resubmit', $request), [
+            'items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111', 'value' => 250_000,
+            'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order attached now',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('with_sales_admin', $request->fresh()->status);
+        $this->actingAs($this->salesAdmin)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->assertSame('supervisor_approved', $request->fresh()->status);
+
+        // The Head of Sales approves: the job order waits for the Head of Execution
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $job = JobOrder::sole();
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('Waiting for the Head of Execution');
+
+        // Only the Head of Execution approves; the Execution Admin cannot assign it before that
+        $this->actingAs($this->executionAdmin)->post(route('execution.approve', $job))->assertForbidden();
+        $this->actingAs($this->executionAdmin)->post(route('execution.accept', $job), ['execution_manager_id' => $this->manager->id])->assertSessionHasErrors('execution_manager_id');
+        $this->actingAs($this->headOfOps)->post(route('execution.approve', $job))->assertSessionHasNoErrors();
+        $job->refresh();
+        $this->assertSame([$this->headOfOps->id, null], [$job->execution_approved_by, $job->accepted_at]);
+        $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('With the Execution Admin to assign');
+
+        // The Execution Admin assigns the Execution Manager, and it goes into execution
+        $this->actingAs($this->executionAdmin)->get(route('admin.dashboard'))->assertOk()->assertSee('Waiting for you to assign')->assertSee($job->number)->assertDontSee('Waiting for your approval');
+        $this->actingAs($this->executionAdmin)->get(route('execution.index'))->assertOk()->assertSee('Waiting to be assigned')->assertSee($job->number);
+        $this->actingAs($this->executionAdmin)->post(route('execution.accept', $job), ['execution_manager_id' => $this->manager->id])->assertSessionHasNoErrors();
+        $job->refresh();
+        $this->assertSame([$this->manager->id, $this->executionAdmin->id], [$job->execution_manager_id, $job->accepted_by]);
+        $this->actingAs($this->manager)->get(route('execution.index'))->assertOk()->assertSee($job->number);
+
+        // The new roles can be given to accounts, under their names
+        $this->assertSame(['Sales Admin', 'Execution Admin', 'Head of Execution'], [$this->salesAdmin->roleLabel(), $this->executionAdmin->roleLabel(), $this->headOfOps->roleLabel()]);
+        $this->actingAs($this->admin)->get(route('admin.users.create'))->assertOk()->assertSee('value="sales_admin"', false)->assertSee('value="execution_admin"', false);
     }
 }

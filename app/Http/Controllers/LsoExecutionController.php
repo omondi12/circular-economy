@@ -43,7 +43,7 @@ class LsoExecutionController extends Controller
 
         return view('lso-execution.index', [
             ...$dashboard->build($filters),
-            // Signed-in Head of Operations or admin only: the key-only public view has no approvals
+            // Signed-in Head of Execution or admin only: the key-only public view has no approvals
             'approvals' => $viewer && $jobOrders->canAssign($viewer) ? $jobOrders->approvalSummary() : null,
             'flow' => $flow->build(Opportunity::with(Opportunity::listRelations())->get(), allJobOrders: true),
             'orders' => $orders,

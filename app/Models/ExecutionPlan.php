@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * A job order's execution plan (2026-12-03, the boss): dates, collaborators, notes and up to five milestones, made by
- * the Execution Manager and approved or returned by the Head of Operations (ExecutionService). Its dates are the job
+ * the Execution Manager and approved or returned by the Head of Execution (ExecutionService). Its dates are the job
  * order's SLA.
  *
  * @property list<array{title: string, due_date: ?string}> $milestones
@@ -16,7 +16,7 @@ class ExecutionPlan extends Model
 {
     public const MAX_MILESTONES = 5;
 
-    public const STATUSES = ['submitted' => 'Waiting for the Head of Operations', 'approved' => 'Approved', 'returned' => 'Returned for changes'];
+    public const STATUSES = ['submitted' => 'Waiting for the Head of Execution', 'approved' => 'Approved', 'returned' => 'Returned for changes'];
 
     /** @var array<string, mixed> */
     protected $attributes = ['milestones' => '[]', 'status' => 'submitted'];

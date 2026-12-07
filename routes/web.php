@@ -146,7 +146,7 @@ Route::prefix('supervisor')->name('supervisor.')->middleware(['auth', 'role:supe
 
 // Sales pipeline, approvals and execution (2026-11-30, Prompt v2 phases C to E). Who may do what on each record is
 // checked in OpportunityService, ApprovalService and ExecutionService; these groups only keep out roles with no part.
-Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,execution_manager,head_of_operations'])->group(function () {
+Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,office_admin,execution_manager,head_of_operations,execution_admin'])->group(function () {
     Route::get('/pipeline', [PipelineController::class, 'index'])->name('pipeline.index');
     Route::get('/pipeline/review', [PipelineController::class, 'review'])->name('pipeline.review');
     Route::get('/my-day', [PipelineController::class, 'myDay'])->name('pipeline.my-day');
@@ -172,6 +172,7 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
 
     Route::get('/execution', [ExecutionController::class, 'index'])->name('execution.index');
     Route::get('/execution/job-orders/{jobOrder}', [ExecutionController::class, 'show'])->name('execution.show');
+    Route::post('/execution/job-orders/{jobOrder}/approve', [ExecutionController::class, 'approve'])->name('execution.approve');
     Route::post('/execution/job-orders/{jobOrder}/accept', [ExecutionController::class, 'accept'])->name('execution.accept');
     Route::post('/execution/job-orders/{jobOrder}/reject', [ExecutionController::class, 'reject'])->name('execution.reject');
     Route::post('/execution/job-orders/{jobOrder}/assign', [ExecutionController::class, 'assign'])->name('execution.assign');
@@ -191,7 +192,7 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,admin,office_admin,
 // Supervisors, Office Admins and Operations all request for themselves
 // (2026-09-28); admins can reach it too (harmless, they just won't have
 // anything to request in practice).
-Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:rm,supervisor,office_admin,admin,execution_manager,head_of_sales,head_of_operations'])->group(function () {
+Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:rm,supervisor,office_admin,admin,execution_manager,head_of_sales,sales_admin,head_of_operations,execution_admin'])->group(function () {
     Route::get('/', [RequisitionController::class, 'mine'])->name('mine');
     Route::post('/', [RequisitionController::class, 'store'])->name('store');
 });
@@ -204,7 +205,7 @@ Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:
 // ROLE_EXECUTION_MANAGER docblock on the User model. Office Admin also gets it
 // (2026-09-28) - unlike Operations, on top of their existing Requisitions
 // and Nawiri Treasury access, not instead of it.
-Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,execution_manager,office_admin,head_of_operations'])->group(function () {
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,execution_manager,office_admin,head_of_operations,execution_admin'])->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::get('/users', [AdminController::class, 'users'])->name('users');
     Route::get('/chairmans-comments', [ChairmanCommentController::class, 'index'])->name('chairman-comments.index');

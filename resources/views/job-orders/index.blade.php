@@ -1,7 +1,7 @@
 @use('App\Models\SalesRequest')
 @use('App\Support\SalesPipeline')
 <x-layout title="Job orders">
-    <x-page-header title="Job orders" subtitle="Sales hands an account to Execution with a job order: the RM fills it, the supervisor and the Head of Sales approve it, and the Head of Operations accepts it for an Execution Manager." />
+    <x-page-header title="Job orders" subtitle="Sales hands an account to Execution with a job order: the RM fills it, the Sales Admin checks it, the Head of Sales approves it, the Head of Execution approves it for execution, and the Execution Admin assigns its Execution Manager." />
 
     @if ($clients->isNotEmpty())
         <form method="POST" action="{{ route('job-orders.start') }}" class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">
@@ -27,7 +27,7 @@
                         <td class="px-4 py-3">
                             @if ($r->jobOrder)
                                 <a href="{{ route('execution.show', $r->jobOrder) }}" class="text-brand-700 hover:underline">{{ $r->jobOrder->number }}</a>
-                                <span class="block text-xs text-ink-faint">{{ $r->jobOrder->accepted_at ? $r->jobOrder->stageLabel().' · '.($r->jobOrder->executionManager?->name ?? 'unassigned') : 'Waiting for the Head of Operations' }}</span>
+                                <span class="block text-xs text-ink-faint">{{ $r->jobOrder->accepted_at ? $r->jobOrder->stageLabel().' · '.($r->jobOrder->executionManager?->name ?? 'unassigned') : ($r->jobOrder->execution_approved_at ? 'With the Execution Admin to assign' : 'Waiting for the Head of Execution') }}</span>
                             @else
                                 {{ SalesRequest::STATUSES[$r->status] }}
                             @endif

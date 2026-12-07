@@ -4,7 +4,7 @@ namespace App\Support;
 
 /**
  * Execution (2026-11-30, Prompt v2 section 8): what happens after sales hands over an approved job order, owned by
- * the Execution Managers and the Head of Operations. Each lot has its stages; Finance is a handoff, not an execution
+ * the Execution Managers and the Head of Execution. Each lot has its stages; Finance is a handoff, not an execution
  * measure. Some stages need a document or a record before the job order can leave them.
  */
 class ExecutionPipeline

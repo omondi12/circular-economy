@@ -68,7 +68,7 @@ class PipelineController extends Controller
             'byStage' => $rows->groupBy('stage'),
             'filters' => $filters,
             'rms' => $user->isRm() ? collect() : $users->where('role', User::ROLE_RM)->sortBy('name'),
-            'supervisors' => $user->isAdmin() || $user->isHeadOfSales() ? User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get(['id', 'name']) : collect(),
+            'supervisors' => $user->seesAllSales() ? User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get(['id', 'name']) : collect(),
         ]);
     }
 

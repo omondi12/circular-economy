@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
 /**
  * Job orders from the sales side (2026-11-30, the boss): the RM's way into the Job Order Form for any of their
  * clients, and the list of job orders they (or their team) sent, with where each stands: with the supervisor, the
- * Head of Sales, waiting for the Head of Operations, or in execution.
+ * Head of Sales, waiting for the Head of Execution, or in execution.
  */
 class JobOrderRequestController extends Controller
 {

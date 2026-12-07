@@ -52,7 +52,7 @@ class SalesDashboard
             $scope = $scope->where('id', $filters['rm_id']);
         }
         $rmIds = $scope->pluck('id')->all();
-        $everyone = ! $filters['supervisor_id'] && ! $filters['rm_id'] && ($viewer === null || $viewer->isAdmin() || $viewer->isHeadOfSales() || $viewer->isOfficeAdmin());
+        $everyone = ! $filters['supervisor_id'] && ! $filters['rm_id'] && ($viewer === null || $viewer->seesAllSales() || $viewer->isOfficeAdmin());
 
         $all = ($everyone ? Opportunity::query() : Opportunity::query()->ownedBy($rmIds ?: [0]))
             ->with(Opportunity::listRelations())

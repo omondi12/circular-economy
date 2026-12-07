@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Chairman's comments (2026-12-03, the boss): an admin or the Head of Operations comments on an RM's account; the RM
+ * Chairman's comments (2026-12-03, the boss): an admin or the Head of Execution comments on an RM's account; the RM
  * reads them on their dashboard (RmDashboardController marks them read).
  */
 class ChairmanCommentController extends Controller
@@ -56,6 +56,6 @@ class ChairmanCommentController extends Controller
 
     private function authorizeWriter(User $user): void
     {
-        abort_unless($user->canWriteChairmanComments(), 403, 'Only an admin or the Head of Operations writes chairman\'s comments.');
+        abort_unless($user->canWriteChairmanComments(), 403, 'Only an admin or the Head of Execution writes chairman\'s comments.');
     }
 }
