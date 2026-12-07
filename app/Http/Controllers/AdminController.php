@@ -155,10 +155,12 @@ class AdminController extends Controller
     {
         $viewer = auth()->user();
 
-        $users = $viewer->isSupervisor()
-            ? User::visibleRmsFor($viewer)->orderBy('name')->get()
-            : User::whereIn('role', User::ASSIGNABLE_ROLES)
-                ->with('supervisor')->orderBy('role')->orderBy('name')->get();
+        $users = match (true) {
+            $viewer->isSupervisor() => User::visibleRmsFor($viewer)->orderBy('name')->get(),
+            // An acting supervisor (2026-12-07) manages every RM, and only RMs
+            $viewer->isActingSupervisor() => User::where('role', User::ROLE_RM)->with('supervisor')->orderBy('name')->get(),
+            default => User::whereIn('role', User::ASSIGNABLE_ROLES)->with('supervisor')->orderBy('role')->orderBy('name')->get(),
+        };
 
         return view('admin.users', ['users' => $users]);
     }
@@ -203,6 +205,9 @@ class AdminController extends Controller
         if ($viewer->isSupervisor()) {
             $data['role'] = User::ROLE_RM;
             $data['supervisor_id'] = $viewer->id;
+        } elseif ($viewer->isActingSupervisor()) {
+            $data['role'] = User::ROLE_RM; // an acting supervisor adds RMs only, to no supervisor's team
+            $data['supervisor_id'] = null;
         } elseif (($data['role'] ?? null) !== User::ROLE_RM) {
             $data['supervisor_id'] = null;
         }
@@ -224,7 +229,7 @@ class AdminController extends Controller
     public function toggleUser(User $user): RedirectResponse
     {
         $viewer = auth()->user();
-        abort_unless($viewer->isAdmin() || ($user->isRm() && $user->supervisor_id === $viewer->id), 403);
+        abort_unless($viewer->isAdmin() || $viewer->supervisesRm($user), 403);
 
         $user->update(['is_active' => ! $user->is_active]);
 
@@ -275,7 +280,7 @@ class AdminController extends Controller
     public function editUser(User $user): View
     {
         $viewer = auth()->user();
-        $isOwnRm = $user->isRm() && $user->supervisor_id === $viewer->id;
+        $isOwnRm = $viewer->supervisesRm($user);
         abort_unless($viewer->isAdmin() || $isOwnRm, 403);
 
         return view('admin.edit-user', [
@@ -289,7 +294,7 @@ class AdminController extends Controller
     public function updateUser(Request $request, User $user): RedirectResponse
     {
         $viewer = auth()->user();
-        $isOwnRm = $user->isRm() && $user->supervisor_id === $viewer->id;
+        $isOwnRm = $viewer->supervisesRm($user);
         abort_unless($viewer->isAdmin() || $isOwnRm, 403);
         $request->merge([
             'phone_number' => PhoneNumber::normalizeKenyan($request->input('phone_number')),
@@ -316,6 +321,10 @@ class AdminController extends Controller
         if ($viewer->isAdmin() && ($data['role'] ?? null) !== User::ROLE_RM) {
             // Only an RM reports to a supervisor.
             $data['supervisor_id'] = null;
+        }
+        if ($viewer->isAdmin()) {
+            // Acting supervisor for every RM (2026-12-07): any account but a supervisor or an RM
+            $data['acting_supervisor'] = $request->boolean('acting_supervisor') && ! in_array($data['role'], [User::ROLE_SUPERVISOR, User::ROLE_RM], true);
         }
 
         $previousRole = $user->role;

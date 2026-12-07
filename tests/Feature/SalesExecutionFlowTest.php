@@ -9,6 +9,7 @@ use App\Models\JobOrder;
 use App\Models\JobOrderAsk;
 use App\Models\Lso;
 use App\Models\LsoLot;
+use App\Models\LsoPayment;
 use App\Models\Opportunity;
 use App\Models\SalesRequest;
 use App\Models\StateCorporation;
@@ -618,5 +619,52 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->salesAdmin)->get(route('job-orders.index'))->assertSee('No RM is waiting for a job order.');
         // Declined, so the RM can ask again
         $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'The LSO is attached now'])->assertSessionHasNoErrors();
+    }
+
+    public function test_an_admin_makes_the_head_of_sales_acting_supervisor_for_every_rm(): void
+    {
+        $this->supervisor->update(['is_active' => false]); // supervisors deactivated (2026-12-07)
+        $pages = ['admin.requisitions.index', 'admin.lsos.index', 'admin.lso-lots.index', 'admin.users', 'admin.assign-rms', 'admin.rm-performance', 'admin.audit-log'];
+        foreach ($pages as $page) {
+            $this->actingAs($this->headOfSales)->get(route($page))->assertForbidden();
+        }
+
+        // The admin switches it on in Team Accounts; the Head of Sales keeps their role
+        $this->actingAs($this->admin)->get(route('admin.users.edit', $this->headOfSales))->assertOk()->assertSee('Acting supervisor for all RMs');
+        $this->actingAs($this->admin)->put(route('admin.users.update', $this->headOfSales), [
+            'name' => $this->headOfSales->name, 'email' => $this->headOfSales->email, 'phone_number' => $this->headOfSales->phone_number,
+            'role' => User::ROLE_HEAD_OF_SALES, 'acting_supervisor' => '1',
+        ])->assertSessionHasNoErrors();
+        $kenneth = $this->headOfSales->fresh();
+        $this->assertTrue($kenneth->isActingSupervisor());
+        $this->assertTrue($kenneth->isHeadOfSales());
+
+        // Every supervisor page, for every RM
+        foreach ($pages as $page) {
+            $this->actingAs($kenneth)->get(route($page))->assertOk();
+        }
+        $this->actingAs($kenneth)->get(route('admin.users'))->assertSee('Grace Wambui')->assertSee('Zamar Muthoni')->assertDontSee('Oscar Head of Ops');
+        $this->assertContains('Team Accounts', array_column($kenneth->navLinks(), 'label'));
+
+        // Confirms an RM's LSO payment, approves requisitions
+        $lso = Lso::create(['reference_number' => 'LSO-ACT-1', 'user_id' => $this->rm->id, 'customer_name' => 'Kenya Power', 'original_amount_minor' => 100_000_000,
+            'issue_date' => now(), 'document_path' => 'lso-documents/fake.pdf', 'document_original_filename' => 'fake.pdf', 'document_mime' => 'application/pdf', 'created_by' => $this->rm->id]);
+        $payment = LsoPayment::create(['lso_id' => $lso->id, 'amount_minor' => 20_000_000, 'collected_at' => now(), 'status' => LsoPayment::STATUS_RECORDED, 'recorded_by' => $this->rm->id]);
+        $this->actingAs($kenneth)->post(route('admin.lso-payments.confirm', $payment))->assertRedirect();
+        $this->assertSame(LsoPayment::STATUS_CONFIRMED, $payment->fresh()->status);
+        $this->assertTrue($kenneth->canApproveRequisitions());
+
+        // Manages RMs only: deactivates an RM, adds an RM (on no supervisor's team), cannot edit other staff
+        $this->actingAs($kenneth)->post(route('admin.users.toggle', $this->otherRm))->assertRedirect();
+        $this->assertFalse($this->otherRm->fresh()->is_active);
+        $this->actingAs($kenneth)->get(route('admin.users.edit', $this->headOfOps))->assertForbidden();
+        $this->actingAs($kenneth)->post(route('admin.users.store'), ['name' => 'New RM', 'email' => 'new.rm@example.com', 'phone_number' => '0711222333', 'password' => 'Secret123!', 'role' => User::ROLE_ADMIN])->assertSessionHasNoErrors();
+        $this->assertSame([User::ROLE_RM, null], [User::where('email', 'new.rm@example.com')->sole()->role, User::where('email', 'new.rm@example.com')->sole()->supervisor_id]);
+
+        // Switched off when new supervisors are appointed
+        $this->actingAs($this->admin)->put(route('admin.users.update', $kenneth), [
+            'name' => $kenneth->name, 'email' => $kenneth->email, 'phone_number' => $kenneth->phone_number, 'role' => User::ROLE_HEAD_OF_SALES,
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($kenneth->fresh())->get(route('admin.users'))->assertForbidden();
     }
 }

@@ -132,7 +132,7 @@ class ApprovalService
     private function entitled(User $user, SalesRequest $request): bool
     {
         return match ($request->status) {
-            'submitted' => $user->isAdmin() || ($user->isSupervisor() && $request->submitter?->supervisor_id === $user->id),
+            'submitted' => $user->isAdmin() || ($request->submitter && $user->supervisesRm($request->submitter)),
             'with_sales_admin' => $user->isAdmin() || $user->isSalesAdmin(),
             'supervisor_approved' => $user->isAdmin() || $user->isHeadOfSales(),
             default => false,

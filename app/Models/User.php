@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'phone_number', 'password', 'role', 'is_active', 'supervisor_id', 'profile_photo_path'])]
+#[Fillable(['name', 'email', 'phone_number', 'password', 'role', 'is_active', 'supervisor_id', 'acting_supervisor', 'profile_photo_path'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -123,6 +123,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'acting_supervisor' => 'boolean',
         ];
     }
 
@@ -279,6 +280,31 @@ class User extends Authenticatable
         return $this->role === self::ROLE_HEAD_OF_OPERATIONS;
     }
 
+    /**
+     * Acting supervisor for every RM (2026-12-07, the boss: the Head of Sales, while supervisors are being replaced).
+     * They do all of a supervisor's work, for all RMs, alongside their own role. An admin switches it in Team Accounts.
+     */
+    public function isActingSupervisor(): bool
+    {
+        return (bool) $this->acting_supervisor && $this->is_active && ! $this->isSupervisor();
+    }
+
+    /**
+     * Does supervisors' work: a supervisor, or an acting supervisor.
+     */
+    public function doesSupervisorWork(): bool
+    {
+        return $this->isSupervisor() || $this->isActingSupervisor();
+    }
+
+    /**
+     * Supervises this RM: their own supervisor, or an acting supervisor (every RM).
+     */
+    public function supervisesRm(User $rm): bool
+    {
+        return $rm->isRm() && ($this->isActingSupervisor() || ($this->isSupervisor() && $rm->supervisor_id === $this->id));
+    }
+
     public function isSalesAdmin(): bool
     {
         return $this->role === self::ROLE_SALES_ADMIN;
@@ -351,7 +377,7 @@ class User extends Authenticatable
      */
     public function canAccessAdminArea(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN], true) || $this->isActingSupervisor();
     }
 
     /**
@@ -362,7 +388,7 @@ class User extends Authenticatable
      */
     public function canApproveRequisitions(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OFFICE_ADMIN], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OFFICE_ADMIN], true) || $this->isActingSupervisor();
     }
 
     /**
@@ -448,7 +474,7 @@ class User extends Authenticatable
      */
     public function canManageLsoFinance(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OFFICE_ADMIN], true);
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OFFICE_ADMIN], true) || $this->isActingSupervisor();
     }
 
     /**
@@ -579,6 +605,17 @@ class User extends Authenticatable
                 ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'Reports', 'route' => 'reports.index', 'pattern' => 'reports.*'],
+                // Acting supervisor for every RM: a supervisor's pages too
+                ...($this->isActingSupervisor() ? [
+                    ['label' => 'Requisitions', 'route' => 'admin.requisitions.index', 'pattern' => 'admin.requisitions.*'],
+                    ['label' => 'LSOs', 'route' => 'admin.lsos.index', 'pattern' => 'admin.lsos.*'],
+                    ['label' => 'Lot 2 Revenue', 'route' => 'admin.lso-lots.index', 'pattern' => 'admin.lso-lots.*'],
+                    ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
+                    ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
+                    ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],
+                    ['label' => 'RM Targets', 'route' => 'admin.rm-targets.index', 'pattern' => 'admin.rm-targets.*'],
+                    ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
+                ] : []),
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
             $this->isManagementStaff() => [
