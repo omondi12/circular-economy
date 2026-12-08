@@ -8,7 +8,7 @@
         $next = ExecutionPipeline::next($jo->lot, $jo->stage);
         $full = fn (int $m) => 'KES '.number_format($m / 100);
     @endphp
-    <x-page-header :title="$jo->number.' · '.($client?->name ?? 'Client')" :subtitle="SalesPipeline::LOTS[$jo->lot].' · '.$jo->statusLabel().' · '.($jo->executionManager?->name ?? 'unassigned')" :back="route('execution.index')" back-label="Back to execution" />
+    <x-page-header :title="$jo->number.' · '.($client?->name ?? 'Client')" :subtitle="SalesPipeline::LOTS[$jo->lot].' · '.$jo->statusLabel().' · '.$jo->holderLabel()" :back="route('execution.index')" back-label="Back to execution" />
 
     <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm">
         <ol class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-2" aria-label="Execution stages">
@@ -155,7 +155,7 @@
                 <button class="btn btn-primary">Assign</button>
             </form>
         @elseif (! $jo->isAccepted() && $jo->isOpen())
-            <p class="text-sm text-ink-muted">{{ $jo->isExecutionApproved() ? 'Approved by '.($jo->executionApprover?->name ?? 'the Head of Execution').'. Waiting for the Execution Admin to assign it' : 'Waiting for the Head of Execution to approve' }}{{ $jo->executionManager ? ' (proposed: '.$jo->executionManager->name.')' : '' }}.</p>
+            <p class="text-sm text-ink-muted">{{ $jo->isExecutionApproved() ? 'Approved by '.($jo->executionApprover?->name ?? 'the Head of Execution').'. Waiting for the Execution Admin to assign it' : 'Waiting for the Head of Execution to approve' }}{{ $jo->isExecutionApproved() && $jo->executionManager ? ' (proposed: '.$jo->executionManager->name.')' : '' }}.</p>
         @endif
         @if ($canAssign && $jo->isAccepted())
             <form method="POST" action="{{ route('execution.assign', $jo) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">

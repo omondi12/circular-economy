@@ -146,6 +146,19 @@ class JobOrder extends Model
     }
 
     /**
+     * Who has the job order now, for lists and headers: its Execution Manager only once the Execution Admin has
+     * assigned it, so the proposed one is never shown as holding it while it waits for approval (2026-12-08).
+     */
+    public function holderLabel(): string
+    {
+        return match (true) {
+            $this->isAccepted() => $this->executionManager?->name ?? 'Unassigned',
+            $this->isExecutionApproved() => 'With the Execution Admin to assign',
+            default => 'With the Head of Execution to approve',
+        };
+    }
+
+    /**
      * The active Execution Manager with the fewest open job orders: who an approved job order is proposed to.
      */
     public static function proposeManager(): ?User

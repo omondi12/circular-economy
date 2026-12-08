@@ -584,6 +584,11 @@ class SalesExecutionFlowTest extends TestCase
         $job = JobOrder::sole();
         $this->actingAs($this->rm)->get(route('job-orders.index'))->assertSee('Waiting for the Head of Execution');
 
+        // Until the Head of Execution approves, the proposed Execution Manager is not shown as holding it
+        $this->assertSame($this->manager->id, $job->execution_manager_id);
+        $this->actingAs($this->executionAdmin)->get(route('execution.show', $job))->assertOk()
+            ->assertSee('With the Head of Execution to approve')->assertDontSee($this->manager->name);
+
         // Only the Head of Execution approves; the Execution Admin cannot assign it before that
         $this->actingAs($this->executionAdmin)->post(route('execution.approve', $job))->assertForbidden();
         $this->actingAs($this->executionAdmin)->post(route('execution.accept', $job), ['execution_manager_id' => $this->manager->id])->assertSessionHasErrors('execution_manager_id');

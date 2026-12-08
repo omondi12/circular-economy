@@ -322,7 +322,7 @@ class ApprovalService
         ])->save();
         $jobOrder->history()->create([
             'to_stage' => ExecutionPipeline::RECEIVED, 'to_status' => 'in_progress', 'user_id' => $approver->id,
-            'note' => 'Job order approved by '.$approver->name.' for '.$client?->name.'. With the Head of Execution to approve'.($jobOrder->executionManager ? '; proposed: '.$jobOrder->executionManager->name : '').'.', 'created_at' => now(),
+            'note' => 'Job order approved by '.$approver->name.' for '.$client?->name.'. With the Head of Execution to approve.', 'created_at' => now(),
         ]);
         AuditLog::record('job_order.created', $jobOrder, ['number' => $jobOrder->number, 'client' => $client?->name, 'lot' => $jobOrder->lot]);
 

@@ -82,7 +82,7 @@
                             <td class="px-4 py-3 whitespace-nowrap">{{ $jo->stageLabel() }}<span class="block text-xs text-ink-faint">{{ $jo->statusLabel() }} · {{ $jo->daysInStage() }}d</span>@if ($jo->isStalled())<span class="block text-xs font-medium text-red-700">Stalled</span>@endif</td>
                             <td class="px-4 py-3"><span class="tabular-nums">{{ $p['done'] }}/{{ $p['total'] }}</span><span class="mt-1 block h-1.5 w-24 overflow-hidden rounded-full bg-panel-muted" aria-hidden="true"><span class="block h-full rounded-full bg-brand-700" style="width: {{ $p['pct'] }}%"></span></span></td>
                             <td class="px-4 py-3 tabular-nums whitespace-nowrap">{{ $jo->collections_count }}{{ $jo->planned_collections ? ' of '.$jo->planned_collections : '' }}</td>
-                            <td class="px-4 py-3 whitespace-nowrap">{{ $jo->executionManager?->name ?? 'Unassigned' }}</td>
+                            <td class="px-4 py-3 whitespace-nowrap">{{ $jo->holderLabel() }}</td>
                             <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $jo->rm?->name ?? '—' }}</td>
                         </tr>
                     @endforeach
