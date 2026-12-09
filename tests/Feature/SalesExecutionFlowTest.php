@@ -132,6 +132,14 @@ class SalesExecutionFlowTest extends TestCase
         $this->assertNull($saved->milestones[1]['due_date']);
         $this->assertFalse($jo->fresh()->slaBreached()); // the plan's dates are the SLA now
 
+        // Up to ten milestones (2026-12-09, the boss), not eleven
+        $milestones = fn (int $count) => array_map(fn ($n) => ['title' => 'Step '.$n, 'due_date' => today()->addDays($n)->toDateString()], range(1, $count));
+        $this->actingAs($this->manager)->post(route('execution.plan.save', $jo), $plan(['milestones' => $milestones(11)]))->assertSessionHasErrors('milestones');
+        $this->actingAs($this->manager)->post(route('execution.plan.save', $jo), $plan(['milestones' => $milestones(10)]))->assertSessionHasNoErrors();
+        $this->assertCount(10, $saved->fresh()->milestones);
+        $this->actingAs($this->manager)->get(route('execution.show', $jo))->assertOk()->assertSee('up to 10')->assertSee('Step 10')->assertSee('Add another milestone');
+        $this->actingAs($this->manager)->post(route('execution.plan.save', $jo), $plan())->assertSessionHasNoErrors();
+
         // To the Head of Execution
         $this->actingAs($this->headOfOps)->get(route('execution.index'))->assertOk()->assertSee('Execution plans to review')->assertSee('JO-2026-0001');
         $this->actingAs($this->manager)->post(route('execution.plan.review', $saved), ['action' => 'approve'])->assertForbidden();

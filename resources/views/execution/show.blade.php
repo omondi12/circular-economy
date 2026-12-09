@@ -115,14 +115,19 @@
                     </div>
                     <div><label for="plan_collaborators" class="field-label">Collaboration by <span class="text-ink-faint">(who will help you)</span></label><input type="text" id="plan_collaborators" name="collaborators" maxlength="500" value="{{ old('collaborators', $plan?->collaborators) }}" class="field-control" placeholder="Name(s)"></div>
                     <div><label for="plan_notes" class="field-label">Notes</label><textarea id="plan_notes" name="notes" rows="3" maxlength="5000" class="field-control">{{ old('notes', $plan?->notes) }}</textarea></div>
-                    <fieldset class="flex flex-col gap-2">
+                    @php
+                        $filledMilestones = collect(old('milestones', $plan?->milestones ?? []))->filter(fn ($m) => filled($m['title'] ?? null))->keys()->max();
+                        $shownMilestones = min(\App\Models\ExecutionPlan::MAX_MILESTONES, max(3, $filledMilestones === null ? 0 : $filledMilestones + 2));
+                    @endphp
+                    <fieldset class="flex flex-col gap-2" x-data="{ shown: {{ $shownMilestones }} }">
                         <legend class="field-label">Milestones <span class="text-ink-faint">(optional, up to {{ \App\Models\ExecutionPlan::MAX_MILESTONES }})</span></legend>
                         @foreach ($milestoneRows as $i => $m)
-                            <div class="flex flex-wrap gap-2">
+                            <div class="flex flex-wrap gap-2" x-show="shown > {{ $i }}" @if ($i >= $shownMilestones) x-cloak @endif>
                                 <input type="text" name="milestones[{{ $i }}][title]" maxlength="255" value="{{ old('milestones.'.$i.'.title', $m['title']) }}" class="field-control flex-1" placeholder="Milestone {{ $i + 1 }}" aria-label="Milestone {{ $i + 1 }}">
                                 <input type="date" name="milestones[{{ $i }}][due_date]" value="{{ old('milestones.'.$i.'.due_date', $m['due_date']) }}" class="field-control" aria-label="Milestone {{ $i + 1 }} date">
                             </div>
                         @endforeach
+                        <button type="button" class="btn btn-secondary btn-sm self-start" x-show="shown < {{ \App\Models\ExecutionPlan::MAX_MILESTONES }}" x-on:click="shown++">Add another milestone</button>
                     </fieldset>
                     @if ($errors->hasAny(['start_date', 'end_date', 'collaborators', 'notes', 'milestones']))
                         <p class="text-sm text-red-700">{{ $errors->first('start_date') ?: $errors->first('end_date') ?: $errors->first('collaborators') ?: $errors->first('notes') ?: $errors->first('milestones') }}</p>

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A job order's execution plan (2026-12-03, the boss): dates, collaborators, notes and up to five milestones, made by
+ * A job order's execution plan (2026-12-03, the boss): dates, collaborators, notes and up to ten milestones (five until 2026-12-09), made by
  * the Execution Manager and approved or returned by the Head of Execution (ExecutionService). Its dates are the job
  * order's SLA.
  *
@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ExecutionPlan extends Model
 {
-    public const MAX_MILESTONES = 5;
+    public const MAX_MILESTONES = 10;
 
     public const STATUSES = ['submitted' => 'Waiting for the Head of Execution', 'approved' => 'Approved', 'returned' => 'Returned for changes'];
 
