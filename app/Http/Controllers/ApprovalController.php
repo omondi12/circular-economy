@@ -118,11 +118,12 @@ class ApprovalController extends Controller
     public function show(Request $request, SalesRequest $salesRequest): View
     {
         $user = $request->user();
-        abort_unless($this->approvals->visibleTo($user)->whereKey($salesRequest->id)->exists() || $user->isHeadOfOperations() || $this->approvals->canAct($user, $salesRequest), 403);
+        abort_unless($this->approvals->canView($user, $salesRequest), 403);
         $salesRequest->load(['steps.user', 'submitter.supervisor', 'opportunity', 'jobOrder']);
 
         return view('approvals.show', [
             'r' => $salesRequest,
+            'ask' => JobOrderAsk::where('sales_request_id', $salesRequest->id)->latest('id')->first(),
             'client' => $salesRequest->client(),
             'canAct' => $this->approvals->canAct($user, $salesRequest),
             'isSubmitter' => $salesRequest->submitted_by === $user->id,
@@ -160,8 +161,21 @@ class ApprovalController extends Controller
 
     public function attachment(Request $request, SalesRequest $salesRequest, int $index = 0): StreamedResponse
     {
-        abort_unless($this->approvals->visibleTo($request->user())->whereKey($salesRequest->id)->exists() || $request->user()->isHeadOfOperations() || $request->user()->isExecutionManager() || $this->approvals->canAct($request->user(), $salesRequest), 403);
+        abort_unless($this->approvals->canView($request->user(), $salesRequest) || $request->user()->isExecutionManager(), 403);
         $file = ($salesRequest->data['attachments'] ?? [])[$index] ?? (isset($salesRequest->data['attachment_path']) && $index === 0 ? ['path' => $salesRequest->data['attachment_path'], 'name' => $salesRequest->data['attachment_name'] ?? 'attachment'] : null);
+        abort_unless($file && Storage::disk('local')->exists($file['path']), 404);
+
+        return Storage::disk('local')->response($file['path'], $file['name']);
+    }
+
+    /**
+     * The LSO the Sales Admin uploaded with a Lot 1 job order (2026-12-09, the boss): for the Head of Sales deciding
+     * it, the Sales Admin, the Head of Execution, the Execution Admin and the Execution Managers.
+     */
+    public function lsoDocument(Request $request, SalesRequest $salesRequest): StreamedResponse
+    {
+        abort_unless($this->approvals->canView($request->user(), $salesRequest) || $request->user()->isExecutionManager(), 403);
+        $file = $salesRequest->data['lso_document'] ?? null;
         abort_unless($file && Storage::disk('local')->exists($file['path']), 404);
 
         return Storage::disk('local')->response($file['path'], $file['name']);

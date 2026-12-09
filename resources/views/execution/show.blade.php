@@ -29,6 +29,13 @@
             <div style="grid-column: 1 / -1"><dt class="text-ink-faint">Items</dt><dd class="whitespace-pre-line">{{ $jo->items }}@if ($jo->hazardous) <span class="rounded-full px-2 py-0.5 bg-red-50 text-red-700 text-xs">Hazardous</span>@endif</dd></div>
             @if ($jo->special_requirements)<div style="grid-column: 1 / -1"><dt class="text-ink-faint">Special requirements</dt><dd>{{ $jo->special_requirements }}</dd></div>@endif
             <div class="text-xs text-ink-faint" style="grid-column: 1 / -1">From sales: {{ $jo->rm?->name ?? '—' }} @if ($jo->opportunity) · <a href="{{ route('pipeline.show', $jo->opportunity) }}" class="text-brand-700 hover:underline">opportunity</a>@endif @if ($jo->salesRequest) · <a href="{{ route('approvals.show', $jo->salesRequest) }}" class="text-brand-700 hover:underline">job order form</a>@endif</div>
+            @php $salesFiles = $jo->salesRequest?->data ?? []; @endphp
+            @if (! empty($salesFiles['attachments']) || ! empty($salesFiles['lso_document']))
+                <div style="grid-column: 1 / -1"><dt class="text-ink-faint">Documents from sales</dt><dd class="flex flex-wrap gap-3">
+                    @if (! empty($salesFiles['lso_document']))<a href="{{ route('approvals.lso-document', $jo->salesRequest) }}" class="text-brand-700 hover:underline">LSO: {{ $salesFiles['lso_document']['name'] }}</a>@endif
+                    @foreach ($salesFiles['attachments'] ?? [] as $i => $file)<a href="{{ route('approvals.attachment', [$jo->salesRequest, $i]) }}" class="text-brand-700 hover:underline">{{ $file['name'] }}</a>@endforeach
+                </dd></div>
+            @endif
         </dl>
     </section>
 

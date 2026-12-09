@@ -113,12 +113,13 @@ class JobOrderRequestController extends Controller
     }
 
     /**
-     * A file the RM attached to their ask: for the RM and whoever fills job orders.
+     * A file the RM attached to their ask: for the RM, sales (Sales Admin, Head of Sales) and execution (Head of
+     * Execution, Execution Admin) (2026-12-09, the boss).
      */
     public function attachment(Request $request, JobOrderAsk $ask, int $index): StreamedResponse
     {
         $user = $request->user();
-        abort_unless($ask->rm_id === $user->id || $user->isSalesAdmin() || $user->isAdmin() || $user->isHeadOfSales(), 403);
+        abort_unless($ask->rm_id === $user->id || $user->isSalesAdmin() || $user->isAdmin() || $user->isHeadOfSales() || $user->isHeadOfOperations() || $user->isExecutionAdmin(), 403);
         $file = ($ask->attachments ?? [])[$index] ?? null;
         abort_unless($file && Storage::disk('local')->exists($file['path']), 404);
 

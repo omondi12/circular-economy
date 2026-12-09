@@ -21,6 +21,14 @@
                         @forelse ($r->data['attachments'] ?? [] as $i => $file)<a href="{{ route('approvals.attachment', [$r, $i]) }}" class="text-brand-700 hover:underline">{{ $file['name'] }}</a>@empty<a href="{{ route('approvals.attachment', $r) }}" class="text-brand-700 hover:underline">{{ $r->data['attachment_name'] ?? 'Open' }}</a>@endforelse
                     </dd></div>
                 @endif
+                @if (! empty($r->data['lso_document']))
+                    <div class="sm:col-span-2"><dt class="text-ink-faint">LSO</dt><dd><a href="{{ route('approvals.lso-document', $r) }}" class="text-brand-700 hover:underline">{{ $r->data['lso_document']['name'] }}</a>@if (isset($r->data['lso_amount'])) · KES {{ number_format((float) $r->data['lso_amount']) }}@endif</dd></div>
+                @endif
+                @if ($ask && ! empty($ask->attachments))
+                    <div class="sm:col-span-2"><dt class="text-ink-faint">Sent by {{ $ask->rm?->name ?? 'the RM' }} with their request</dt><dd class="flex flex-wrap gap-3">
+                        @foreach ($ask->attachments as $i => $file)<a href="{{ route('job-orders.asks.attachment', [$ask, $i]) }}" class="text-brand-700 hover:underline">{{ $file['name'] }}</a>@endforeach
+                    </dd></div>
+                @endif
             </dl>
             @if ($r->opportunity)<p class="mt-4 text-sm"><a href="{{ route('pipeline.show', $r->opportunity) }}" class="text-brand-700 hover:underline">Open the opportunity</a></p>@endif
             @if ($r->type === 'job_order' && $r->jobOrder)<p class="mt-1 text-sm">Job order <a href="{{ route('execution.show', $r->jobOrder) }}" class="text-brand-700 hover:underline">{{ $r->jobOrder->number }}</a> is in execution.</p>@endif

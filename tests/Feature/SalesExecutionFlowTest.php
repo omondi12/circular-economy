@@ -618,6 +618,39 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->admin)->get(route('admin.users.create'))->assertOk()->assertSee('value="sales_admin"', false)->assertSee('value="execution_admin"', false);
     }
 
+    public function test_sales_and_execution_leads_open_the_documents_the_sales_admin_filed(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 1]);
+        $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'LSO issued for the old vehicles at Ruaraka',
+            'attachments' => [UploadedFile::fake()->create('award-letter.pdf', 10)]])->assertSessionHasNoErrors();
+        $ask = JobOrderAsk::sole();
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'ask_id' => $ask->id, 'items' => 'Two old vehicles', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
+            'reference' => 'LSO/KPLC/7', 'reference_date' => today()->toDateString(), 'rm_comments' => 'LSO received from the client',
+            'lso_amount' => 750_000, 'lso_document' => UploadedFile::fake()->create('lso-kplc.pdf', 20, 'application/pdf'),
+            'attachments' => [UploadedFile::fake()->create('items.xlsx', 10)],
+        ])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+
+        // Head of Sales (deciding it), Sales Admin, Head of Execution and Execution Admin: the form, its files, the LSO and the RM's documents
+        foreach ([$this->headOfSales, $this->salesAdmin, $this->headOfOps, $this->executionAdmin] as $user) {
+            $this->actingAs($user)->get(route('approvals.show', $request))->assertOk()->assertSee('lso-kplc.pdf')->assertSee('KES 750,000')->assertSee('items.xlsx')->assertSee('award-letter.pdf');
+            $this->actingAs($user)->get(route('approvals.lso-document', $request))->assertOk();
+            $this->actingAs($user)->get(route('approvals.attachment', [$request, 0]))->assertOk();
+            $this->actingAs($user)->get(route('job-orders.asks.attachment', [$ask, 0]))->assertOk();
+        }
+        $this->actingAs($this->otherRm)->get(route('approvals.show', $request))->assertForbidden();
+        $this->actingAs($this->otherRm)->get(route('approvals.lso-document', $request))->assertForbidden();
+        $this->actingAs($this->otherRm)->get(route('job-orders.asks.attachment', [$ask, 0]))->assertForbidden();
+
+        // Once approved, the job order lists them, and the recorded LSO opens for the Head of Sales too
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $job = JobOrder::where('sales_request_id', $request->id)->sole();
+        $this->actingAs($this->executionAdmin)->get(route('execution.show', $job))->assertOk()->assertSee('Documents from sales')->assertSee('LSO: lso-kplc.pdf')->assertSee('items.xlsx');
+        $this->actingAs($this->headOfSales)->get(route('lso.document.show', $job->lso_id))->assertOk();
+    }
+
     public function test_the_sales_admin_declines_an_ask_with_a_reason_the_rm_sees(): void
     {
         $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'They want the old cars collected'])->assertSessionHasNoErrors();

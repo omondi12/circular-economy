@@ -172,6 +172,7 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,o
     Route::put('/approvals/{salesRequest}', [ApprovalController::class, 'resubmit'])->name('approvals.resubmit');
     Route::post('/approvals/{salesRequest}/withdraw', [ApprovalController::class, 'withdraw'])->name('approvals.withdraw');
     Route::get('/approvals/{salesRequest}/attachment/{index?}', [ApprovalController::class, 'attachment'])->whereNumber('index')->name('approvals.attachment');
+    Route::get('/approvals/{salesRequest}/lso-document', [ApprovalController::class, 'lsoDocument'])->name('approvals.lso-document');
 
     Route::get('/execution', [ExecutionController::class, 'index'])->name('execution.index');
     Route::get('/execution/job-orders/{jobOrder}', [ExecutionController::class, 'show'])->name('execution.show');

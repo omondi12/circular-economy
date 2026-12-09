@@ -119,6 +119,19 @@ class ApprovalService
     }
 
     /**
+     * May open the request and the documents filed with it (2026-12-09, the boss): whoever sees it in sales (the Head
+     * of Sales and the Sales Admin see all), whoever decides it, the Head of Execution, and for job orders the
+     * Execution Admin.
+     */
+    public function canView(User $user, SalesRequest $request): bool
+    {
+        return $user->isHeadOfOperations()
+            || ($request->type === 'job_order' && $user->isExecutionAdmin())
+            || $this->visibleTo($user)->whereKey($request->id)->exists()
+            || $this->canAct($user, $request);
+    }
+
+    /**
      * Whether this user decides the request at its current level.
      */
     public function canAct(User $user, SalesRequest $request): bool
