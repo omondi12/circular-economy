@@ -651,6 +651,41 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->headOfSales)->get(route('lso.document.show', $job->lso_id))->assertOk();
     }
 
+    public function test_the_head_of_sales_returns_a_job_order_execution_sent_back_or_rejects_it_for_good(): void
+    {
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 2]);
+        $fields = ['items' => 'E-waste', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111', 'value' => 250_000,
+            'reference' => 'KPLC/SO/10', 'reference_date' => today()->toDateString(), 'rm_comments' => 'Service order signed'];
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), ['type' => 'job_order', 'opportunity_id' => $o->id, ...$fields])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $job = JobOrder::sole();
+        $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'Two references for the same lot'])->assertSessionHasNoErrors();
+
+        // Back with the Head of Sales, who is told what each button does
+        $this->actingAs($this->headOfSales)->get(route('approvals.show', $request))->assertOk()
+            ->assertSee('sent job order '.$job->number.' back: Two references for the same lot')->assertSee('closes it for good');
+
+        // Return: the Sales Admin corrects it, the Head of Sales approves, and the same job order is back with the Head of Execution
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'return', 'comment' => 'Fix the reference'])->assertSessionHasNoErrors();
+        $this->assertSame(['returned', 'returned_to_sales'], [$request->fresh()->status, $job->fresh()->status]);
+        $this->actingAs($this->salesAdmin)->put(route('approvals.resubmit', $request), [...$fields, 'reference' => 'KPLC/SO/11'])->assertSessionHasNoErrors();
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $this->assertSame(1, JobOrder::count());
+        $this->assertSame(['in_progress', 1], [$job->fresh()->status, JobOrder::awaitingApproval()->count()]);
+
+        // Sent back again and rejected by the Head of Sales: closed, so it leaves execution's lists
+        $this->actingAs($this->headOfOps)->post(route('execution.reject', $job), ['reason' => 'Still two references'])->assertSessionHasNoErrors();
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'reject', 'comment' => 'Client withdrew'])->assertSessionHasNoErrors();
+        $job->refresh();
+        $this->assertSame(['rejected', 'cancelled'], [$request->fresh()->status, $job->status]);
+        $this->assertStringContainsString('Client withdrew', $job->status_reason);
+        $approvals = $this->actingAs($this->executionAdmin)->get(route('admin.dashboard'))->assertOk()->viewData('approvals');
+        $this->assertSame([0, 0], [$approvals['pending'], $approvals['rejected']]);
+        $this->actingAs($this->executionAdmin)->get(route('execution.index', ['status' => 'returned_to_sales']))->assertOk()->assertDontSee($job->number);
+    }
+
     public function test_the_sales_admin_declines_an_ask_with_a_reason_the_rm_sees(): void
     {
         $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'They want the old cars collected'])->assertSessionHasNoErrors();

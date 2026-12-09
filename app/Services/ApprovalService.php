@@ -223,6 +223,9 @@ class ApprovalService
             if ($request->status === 'approved') {
                 $this->apply($request, $user);
             }
+            if ($request->status === 'rejected') {
+                $this->closeReturnedJobOrder($request, $user, (string) $comment);
+            }
         });
     }
 
@@ -379,6 +382,23 @@ class ApprovalService
     /**
      * An approved cancellation: the job order stops, and its opportunity is open again at Closing.
      */
+    /**
+     * The Head of Sales rejects a job order the Head of Execution sent back (2026-12-09): it is closed for good, so it
+     * leaves execution's lists. Returning it instead sends it to the Sales Admin to correct, keeping its number.
+     */
+    private function closeReturnedJobOrder(SalesRequest $request, User $approver, string $comment): void
+    {
+        $jobOrder = $request->type === 'job_order' ? $request->jobOrder : null;
+        if ($jobOrder?->status !== 'returned_to_sales') {
+            return;
+        }
+
+        $reason = 'Rejected by '.$approver->name.' (Head of Sales): '.$comment;
+        $jobOrder->update(['status' => 'cancelled', 'status_reason' => $reason]);
+        $jobOrder->history()->create(['to_stage' => $jobOrder->stage, 'to_status' => 'cancelled', 'user_id' => $approver->id, 'note' => $reason, 'created_at' => now()]);
+        AuditLog::record('job_order.cancelled', $jobOrder, ['number' => $jobOrder->number, 'reason' => $reason]);
+    }
+
     private function cancelJobOrder(SalesRequest $request, User $approver): void
     {
         $jobOrder = JobOrder::find($request->data['job_order_id'] ?? 0);

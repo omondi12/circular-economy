@@ -50,6 +50,11 @@
                     <h2 class="font-medium text-ink">Your decision ({{ ['submitted' => 'supervisor', 'with_sales_admin' => 'Sales Admin'][$r->status] ?? 'Head of Sales' }})</h2>
                     @if ($r->status === 'with_sales_admin')
                         <p class="text-xs text-ink-faint">Check it is complete and correct. Pass it to the Head of Sales, or return it to the RM with what to fix.</p>
+                    @elseif ($r->jobOrder?->status === 'returned_to_sales')
+                        <div class="rounded-lg bg-gold-50 px-3 py-2 text-xs text-ink">
+                            <p class="font-medium">The Head of Execution sent job order {{ $r->jobOrder->number }} back: {{ $r->jobOrder->status_reason }}</p>
+                            <p class="mt-1"><strong>Return</strong> sends it to {{ $r->submitter?->name ?? 'the Sales Admin' }} to correct; once you approve it again, {{ $r->jobOrder->number }} goes back to the Head of Execution. <strong>Approve</strong> sends it back unchanged. <strong>Reject</strong> closes it for good.</p>
+                        </div>
                     @endif
                     <textarea name="comment" rows="3" class="field-control" placeholder="Comment (required to return or reject)" aria-label="Comment"></textarea>
                     <div class="flex flex-wrap gap-2">
