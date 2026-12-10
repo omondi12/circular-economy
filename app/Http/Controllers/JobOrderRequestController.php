@@ -119,7 +119,7 @@ class JobOrderRequestController extends Controller
     public function attachment(Request $request, JobOrderAsk $ask, int $index): StreamedResponse
     {
         $user = $request->user();
-        abort_unless($ask->rm_id === $user->id || $user->isSalesAdmin() || $user->isAdmin() || $user->isHeadOfSales() || $user->isHeadOfOperations() || $user->isExecutionAdmin(), 403);
+        abort_unless($ask->rm_id === $user->id || $user->isSalesAdmin() || $user->isAdmin() || $user->isHeadOfSales() || $user->isHeadOfOperations() || $user->isExecutionAdmin() || $user->isFinanceOfficer(), 403);
         $file = ($ask->attachments ?? [])[$index] ?? null;
         abort_unless($file && Storage::disk('local')->exists($file['path']), 404);
 

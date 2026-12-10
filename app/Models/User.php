@@ -77,6 +77,12 @@ class User extends Authenticatable
     public const ROLE_EXECUTION_ADMIN = 'execution_admin';
 
     /**
+     * Senior Finance Officer (2026-12-10; Irene Wanjiko): sees everything in sales and execution, read only. They open
+     * every opportunity, job order, approval, plan and document, and decide, assign or record nothing.
+     */
+    public const ROLE_FINANCE_OFFICER = 'finance_officer';
+
+    /**
      * Every role and its name on screen.
      *
      * @var array<string, string>
@@ -92,6 +98,7 @@ class User extends Authenticatable
         self::ROLE_EXECUTION_ADMIN => 'Execution Admin',
         self::ROLE_EXECUTION_MANAGER => 'Execution Manager',
         self::ROLE_OFFICE_ADMIN => 'Office Admin',
+        self::ROLE_FINANCE_OFFICER => 'Senior Finance Officer',
     ];
 
     /**
@@ -102,6 +109,7 @@ class User extends Authenticatable
     public const ASSIGNABLE_ROLES = [
         self::ROLE_RM, self::ROLE_SUPERVISOR, self::ROLE_SALES_ADMIN, self::ROLE_HEAD_OF_SALES,
         self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN,
+        self::ROLE_FINANCE_OFFICER,
     ];
 
     /**
@@ -315,12 +323,18 @@ class User extends Authenticatable
         return $this->role === self::ROLE_EXECUTION_ADMIN;
     }
 
+    public function isFinanceOfficer(): bool
+    {
+        return $this->role === self::ROLE_FINANCE_OFFICER;
+    }
+
     /**
-     * Sees every sales request, opportunity and the sales dashboard: admins, the Head of Sales and the Sales Admin.
+     * Sees every sales request, opportunity and the sales dashboard: admins, the Head of Sales, the Sales Admin and the
+     * Senior Finance Officer (read only).
      */
     public function seesAllSales(): bool
     {
-        return $this->isAdmin() || $this->isHeadOfSales() || $this->isSalesAdmin();
+        return $this->isAdmin() || $this->isHeadOfSales() || $this->isSalesAdmin() || $this->isFinanceOfficer();
     }
 
     /**
@@ -528,6 +542,7 @@ class User extends Authenticatable
             self::ROLE_HEAD_OF_SALES => 'sales.dashboard',
             self::ROLE_SALES_ADMIN => 'approvals.index',
             self::ROLE_OFFICE_ADMIN => 'admin.requisitions.index',
+            self::ROLE_FINANCE_OFFICER => 'lso-execution.index',
             default => 'rm.dashboard',
         };
     }
@@ -539,6 +554,7 @@ class User extends Authenticatable
             self::ROLE_HEAD_OF_SALES => 'Sales',
             self::ROLE_SALES_ADMIN => 'Approvals',
             self::ROLE_OFFICE_ADMIN => 'Requisitions',
+            self::ROLE_FINANCE_OFFICER => 'Execution Dashboard',
             default => 'My Dashboard',
         };
     }
@@ -599,6 +615,14 @@ class User extends Authenticatable
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
                 ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
+            ],
+            $this->isFinanceOfficer() => [
+                ['label' => 'Execution', 'route' => 'execution.index', 'pattern' => 'execution.*'],
+                ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
+                ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
+                ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
+                ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
+                ['label' => 'Reports', 'route' => 'reports.index', 'pattern' => 'reports.*'],
             ],
             $this->isHeadOfSales() => [
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],

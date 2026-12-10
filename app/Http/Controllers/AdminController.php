@@ -324,7 +324,7 @@ class AdminController extends Controller
         }
         if ($viewer->isAdmin()) {
             // Acting supervisor for every RM (2026-12-07): any account but a supervisor or an RM
-            $data['acting_supervisor'] = $request->boolean('acting_supervisor') && ! in_array($data['role'], [User::ROLE_SUPERVISOR, User::ROLE_RM], true);
+            $data['acting_supervisor'] = $request->boolean('acting_supervisor') && ! in_array($data['role'], [User::ROLE_SUPERVISOR, User::ROLE_RM, User::ROLE_FINANCE_OFFICER], true);
         }
 
         $previousRole = $user->role;

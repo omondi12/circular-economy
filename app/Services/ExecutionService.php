@@ -38,7 +38,7 @@ class ExecutionService
         $query = JobOrder::query();
 
         return match (true) {
-            $user->isAdmin() || $user->isHeadOfOperations() || $user->isExecutionAdmin() || $user->isOfficeAdmin() => $query,
+            $user->isAdmin() || $user->isHeadOfOperations() || $user->isExecutionAdmin() || $user->isOfficeAdmin() || $user->isFinanceOfficer() => $query,
             $user->seesAllSales() => $query->whereNotNull('opportunity_id'), // the job orders their sales produced, read only
             $user->isExecutionManager() => $query->where('execution_manager_id', $user->id)->whereNotNull('accepted_at'),
             $user->isSupervisor() => $query->whereIn('rm_id', [$user->id, ...$user->rms()->pluck('id')->all()]),

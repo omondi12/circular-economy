@@ -651,6 +651,58 @@ class SalesExecutionFlowTest extends TestCase
         $this->actingAs($this->headOfSales)->get(route('lso.document.show', $job->lso_id))->assertOk();
     }
 
+    public function test_the_senior_finance_officer_sees_sales_and_execution_but_changes_nothing(): void
+    {
+        $finance = User::factory()->create(['role' => User::ROLE_FINANCE_OFFICER, 'name' => 'Irene Finance', 'phone_number' => '254700009999']);
+        $o = $this->client->opportunities()->sole();
+        $o->update(['lot' => 1]);
+        $this->actingAs($this->rm)->post(route('job-orders.ask'), ['client' => 'sc-'.$this->client->id, 'lot' => 1, 'note' => 'LSO issued for the old vehicles at Ruaraka',
+            'attachments' => [UploadedFile::fake()->create('award-letter.pdf', 10)]])->assertSessionHasNoErrors();
+        $ask = JobOrderAsk::sole();
+        $this->actingAs($this->salesAdmin)->post(route('approvals.store'), [
+            'type' => 'job_order', 'opportunity_id' => $o->id, 'ask_id' => $ask->id, 'items' => 'Two old vehicles', 'location' => 'Ruaraka depot', 'site_contact' => 'Peter 0722000111',
+            'reference' => 'LSO/KPLC/7', 'reference_date' => today()->toDateString(), 'rm_comments' => 'LSO received from the client',
+            'lso_amount' => 750_000, 'lso_document' => UploadedFile::fake()->create('lso-kplc.pdf', 20, 'application/pdf'),
+            'attachments' => [UploadedFile::fake()->create('items.xlsx', 10)],
+        ])->assertSessionHasNoErrors();
+        $request = SalesRequest::sole();
+
+        // Sales: the pipeline, the opportunity, job orders, approvals and their documents
+        $this->assertSame(['lso-execution.index', 'Senior Finance Officer'], [$finance->homeRouteName(), $finance->roleLabel()]);
+        $this->actingAs($finance)->get(route('pipeline.index'))->assertOk()->assertSee('Kenya Power');
+        $this->actingAs($finance)->get(route('pipeline.show', $o))->assertOk();
+        $this->actingAs($finance)->get(route('job-orders.index'))->assertOk()->assertSee('Kenya Power')->assertDontSee('Fill in the job order')->assertDontSee('Ask the Sales Admin');
+        $this->actingAs($finance)->get(route('approvals.index'))->assertOk()->assertSee('Kenya Power');
+        $this->actingAs($finance)->get(route('approvals.show', $request))->assertOk()->assertSee('lso-kplc.pdf')->assertDontSee('name="action"', false);
+        $this->actingAs($finance)->get(route('approvals.lso-document', $request))->assertOk();
+        $this->actingAs($finance)->get(route('approvals.attachment', [$request, 0]))->assertOk();
+        $this->actingAs($finance)->get(route('job-orders.asks.attachment', [$ask, 0]))->assertOk();
+        $this->actingAs($finance)->get(route('sales.dashboard'))->assertOk();
+
+        // But decides nothing in sales
+        $this->actingAs($finance)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasErrors('action');
+        $this->actingAs($finance)->post(route('pipeline.move', $o), ['stage' => SalesPipeline::CLOSING])->assertForbidden();
+        $this->actingAs($finance)->post(route('job-orders.start'), ['client' => 'sc-'.$this->client->id, 'lot' => 1])->assertForbidden();
+        $this->assertSame('supervisor_approved', $request->fresh()->status);
+
+        // Execution: every job order, its documents and the dashboard, read only
+        $this->actingAs($this->headOfSales)->post(route('approvals.act', $request), ['action' => 'approve'])->assertSessionHasNoErrors();
+        $job = JobOrder::where('sales_request_id', $request->id)->sole();
+        $this->actingAs($finance)->get(route('execution.index'))->assertOk()->assertSee($job->number);
+        $this->actingAs($finance)->get(route('execution.show', $job))->assertOk()->assertSee('Documents from sales')->assertDontSee(route('execution.approve', $job));
+        $this->actingAs($finance)->get(route('lso.document.show', $job->lso_id))->assertOk();
+        $this->actingAs($finance)->get(route('lso-execution.index'))->assertOk();
+        $this->actingAs($finance)->post(route('execution.approve', $job))->assertForbidden();
+        $this->actingAs($this->headOfOps)->post(route('execution.approve', $job))->assertSessionHasNoErrors();
+        $this->actingAs($finance)->post(route('execution.assign', $job), ['execution_manager_id' => $this->manager->id])->assertForbidden();
+        $this->assertNull($job->fresh()->accepted_at);
+
+        // No admin area or requisitions
+        $this->actingAs($finance)->get(route('admin.dashboard'))->assertForbidden();
+        $this->actingAs($finance)->get(route('admin.users'))->assertForbidden();
+        $this->actingAs($finance)->get(route('requisitions.mine'))->assertForbidden();
+    }
+
     public function test_the_head_of_sales_returns_a_job_order_execution_sent_back_or_rejects_it_for_good(): void
     {
         $o = $this->client->opportunities()->sole();

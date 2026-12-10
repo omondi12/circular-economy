@@ -146,7 +146,7 @@ Route::prefix('supervisor')->name('supervisor.')->middleware(['auth', 'role:supe
 
 // Sales pipeline, approvals and execution (2026-11-30, Prompt v2 phases C to E). Who may do what on each record is
 // checked in OpportunityService, ApprovalService and ExecutionService; these groups only keep out roles with no part.
-Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,office_admin,execution_manager,head_of_operations,execution_admin'])->group(function () {
+Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,office_admin,execution_manager,head_of_operations,execution_admin,finance_officer'])->group(function () {
     Route::get('/pipeline', [PipelineController::class, 'index'])->name('pipeline.index');
     Route::get('/pipeline/review', [PipelineController::class, 'review'])->name('pipeline.review');
     Route::get('/my-day', [PipelineController::class, 'myDay'])->name('pipeline.my-day');

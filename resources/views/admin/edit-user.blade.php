@@ -53,6 +53,10 @@
                                 <input type="radio" name="role" value="execution_admin" class="text-brand-700 focus:ring-brand-600" @checked($editedUser->isExecutionAdmin())>
                                 Execution Admin
                             </label>
+                            <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
+                                <input type="radio" name="role" value="finance_officer" class="text-brand-700 focus:ring-brand-600" @checked($editedUser->isFinanceOfficer())>
+                                Senior Finance Officer
+                            </label>
                         </div>
                         </fieldset>
                         @if ($editedUser->isRm())
