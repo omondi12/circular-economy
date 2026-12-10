@@ -30,7 +30,7 @@ class SalesDashboardController extends Controller
         return view('sales.dashboard', [
             ...$dashboard->build($filters, $request->user()),
             'filters' => $filters,
-            'supervisorList' => User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get(['id', 'name']),
+            'supervisorList' => User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'rmList' => User::where('role', User::ROLE_RM)->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }

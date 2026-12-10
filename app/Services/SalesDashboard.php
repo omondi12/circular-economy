@@ -151,7 +151,7 @@ class SalesDashboard
      */
     private function bySupervisor(Collection $scope, Collection $open, Collection $reports, int $workingDays): Collection
     {
-        return $scope->where('role', User::ROLE_SUPERVISOR)->map(function (User $supervisor) use ($scope, $open, $reports, $workingDays) {
+        return $scope->where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->map(function (User $supervisor) use ($scope, $open, $reports, $workingDays) {
             $ids = $scope->filter(fn ($u) => $u->id === $supervisor->id || $u->supervisor_id === $supervisor->id)->pluck('id');
             $theirs = $open->filter(fn ($o) => $ids->contains($o->ownerRmId()));
             $theirReports = $reports->whereIn('rm_id', $ids);

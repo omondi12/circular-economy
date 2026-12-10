@@ -99,9 +99,9 @@ class AdminController extends Controller
             // Supervisor's requisitions tile already does.
             'isExecutionManager' => $isExecutionManager,
             'userCount' => $isSupervisor
-                ? User::where('supervisor_id', $viewer->id)->count()
-                : User::where('role', User::ROLE_RM)->count(),
-            'supervisorCount' => User::where('role', User::ROLE_SUPERVISOR)->count(),
+                ? User::where('supervisor_id', $viewer->id)->where('is_active', true)->count()
+                : User::where('role', User::ROLE_RM)->where('is_active', true)->count(),
+            'supervisorCount' => User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->count(),
             'assignedClientCount' => $isSupervisor
                 ? StateCorporation::assignedToRm($rmIds->all())->count() + GovernmentEntity::whereIn('assigned_rm_id', $rmIds->all())->count()
                 : StateCorporation::effectivelyAssigned()->count() + GovernmentEntity::whereNotNull('assigned_rm_id')->count(),

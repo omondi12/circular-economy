@@ -64,7 +64,7 @@ class DashboardController extends Controller
             ->count();
         $assignedWithoutContactCount = $assignedClientCount - $assignedWithContactCount;
 
-        $rmCount = User::where('role', User::ROLE_RM)->count();
+        $rmCount = User::where('role', User::ROLE_RM)->where('is_active', true)->count();
 
         $stateDepartmentTotal = GovernmentEntity::where('level', GovernmentEntity::LEVEL_STATE_DEPARTMENT)->count();
         $stateDepartmentHandledCount = GovernmentEntity::where('level', GovernmentEntity::LEVEL_STATE_DEPARTMENT)->whereNotNull('assigned_rm_id')->count();
@@ -542,10 +542,11 @@ class DashboardController extends Controller
     public function supervisorsIndex(): View
     {
         $supervisors = User::where('role', User::ROLE_SUPERVISOR)
+            ->where('is_active', true)
             ->orderBy('name')
             ->get()
             ->map(function (User $supervisor) {
-                $rms = $supervisor->rms;
+                $rms = $supervisor->rms->where('is_active', true);
 
                 return [
                     'supervisor' => $supervisor,
