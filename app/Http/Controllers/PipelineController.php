@@ -21,9 +21,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
- * The sales pipeline (2026-11-30, Prompt v2 phase C): the board and list of opportunities (an RM's own, a
- * supervisor's team, every one for the Head of Sales), an opportunity's page with its stage change, Go/No-Go and
- * next actions, the RM's My Day, and the supervisor's review queue. The rules live in OpportunityService.
+ * The sales pipeline (2026-11-30, Prompt v2 phase C): the board and list of opportunities (an RM's own, every one
+ * for the Head of Sales), an opportunity's page with its stage change, Go/No-Go and next actions, the RM's My Day,
+ * and the Head of Sales' review queue. The rules live in OpportunityService.
  */
 class PipelineController extends Controller
 {
@@ -36,7 +36,6 @@ class PipelineController extends Controller
             'lot' => in_array($request->query('lot'), ['0', '1', '2'], true) ? (int) $request->query('lot') : null,
             'stage' => array_key_exists((string) $request->query('stage'), SalesPipeline::STAGES) ? (string) $request->query('stage') : null,
             'rm_id' => ctype_digit((string) $request->query('rm_id')) ? (int) $request->query('rm_id') : null,
-            'supervisor_id' => ctype_digit((string) $request->query('supervisor_id')) ? (int) $request->query('supervisor_id') : null,
             'q' => trim((string) $request->query('q')) ?: null,
             'view' => $request->query('view') === 'list' ? 'list' : 'board',
             'flag' => in_array($request->query('flag'), ['stale', 'review', 'unclassified', 'orphan', 'qualified'], true) ? $request->query('flag') : null,
@@ -47,14 +46,13 @@ class PipelineController extends Controller
             ->when($filters['lot'] !== null, fn ($q) => $q->where('lot', $filters['lot']))
             ->when($filters['stage'], fn ($q, $v) => $q->where('stage', $v))
             ->when($filters['rm_id'], fn ($q, $v) => $q->ownedBy([$v]))
-            ->when($filters['supervisor_id'], fn ($q, $v) => $q->ownedBy([$v, ...User::where('supervisor_id', $v)->pluck('id')->all()]))
             ->when($filters['q'], fn ($q, $v) => $q->where(fn ($w) => $w->whereHas('stateCorporation', fn ($c) => $c->where('name', 'like', "%{$v}%"))->orWhereHas('governmentEntity', fn ($e) => $e->where('name', 'like', "%{$v}%"))))
             ->when($filters['flag'] === 'review', fn ($q) => $q->where('review_stage', true))
             ->when($filters['flag'] === 'unclassified', fn ($q) => $q->where('lot', 0))
             ->orderByDesc('stage_changed_at')
             ->get();
 
-        $users = User::whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR])->get(['id', 'name', 'supervisor_id', 'is_active', 'role'])->keyBy('id');
+        $users = User::where('role', User::ROLE_RM)->get(['id', 'name', 'is_active', 'role'])->keyBy('id');
         $rows = $opportunities->map(fn (Opportunity $o) => $this->row($o, $users));
         $rows = (match ($filters['flag']) {
             'stale' => $rows->where('stale', true),
@@ -68,7 +66,6 @@ class PipelineController extends Controller
             'byStage' => $rows->groupBy('stage'),
             'filters' => $filters,
             'rms' => $user->isRm() ? collect() : $users->where('role', User::ROLE_RM)->sortBy('name'),
-            'supervisors' => $user->seesAllSales() ? User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get(['id', 'name']) : collect(),
         ]);
     }
 
@@ -133,7 +130,7 @@ class PipelineController extends Controller
 
     /**
      * The RM's day: overdue and due next actions, stale opportunities, clients with no report lately, lots to
-     * classify, stages to review, and supervisor comments to acknowledge.
+     * classify, stages to review, and review comments to acknowledge.
      */
     public function myDay(Request $request): View
     {
@@ -158,40 +155,39 @@ class PipelineController extends Controller
     }
 
     /**
-     * The supervisor's queue: reports to review, RMs asking for help, requests to approve,
+     * The Head of Sales' review queue: reports to review, RMs asking for help, requests to approve,
      * RMs with no activity, and (for the Head of Sales and admins) clients needing another RM and bad follow-up dates.
      */
     public function review(Request $request): View
     {
         $user = $request->user();
-        abort_unless($user->isSupervisor() || $user->isHeadOfSales() || $user->isAdmin(), 403);
+        abort_unless($user->isHeadOfSales() || $user->isAdmin(), 403);
 
-        $rmIds = $user->isSupervisor() ? [$user->id, ...$user->rms()->pluck('id')->all()] : User::whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR])->pluck('id')->all();
+        $rmIds = User::where('role', User::ROLE_RM)->pluck('id')->all();
         $reports = ClientReport::with(['client', 'rm', 'opportunity', 'reviewComments.user'])->whereIn('rm_id', $rmIds)
             ->whereNull('reviewed_at')->where('created_at', '>=', now()->subDays(30))->orderByDesc('created_at')->limit(60)->get();
         $opportunities = $this->service->visibleTo($user)->open()->with(Opportunity::listRelations())->get();
         $users = User::whereIn('id', $rmIds)->get()->keyBy('id');
-        $broad = $user->isHeadOfSales() || $user->isAdmin();
 
         return view('pipeline.review', [
-            'broad' => $broad,
+            'broad' => true,
             'reports' => $reports,
             'needsHelp' => $reports->where('needs_help', true),
             'flagged' => $reports->filter(fn ($r) => ! empty($r->intel['flag_duplicate'])),
             'pendingRequests' => SalesRequest::pending()->with('submitter')->get()->filter(fn ($r) => app(ApprovalService::class)->canAct($user, $r)),
             'quietRms' => $users->filter(fn (User $u) => $u->is_active && $u->isRm())
                 ->reject(fn (User $u) => ClientReport::where('rm_id', $u->id)->where('report_date', '>=', today()->subDays(7))->exists()),
-            'orphans' => $broad ? $opportunities->filter->needsReassignment()->take(100) : collect(),
-            'badDates' => $broad ? ClientReport::with('client', 'rm')->whereNotNull('follow_up_date')
+            'orphans' => $opportunities->filter->needsReassignment()->take(100),
+            'badDates' => ClientReport::with('client', 'rm')->whereNotNull('follow_up_date')
                 ->where(fn ($q) => $q->whereColumn('follow_up_date', '<', 'report_date')->orWhereRaw('follow_up_date > report_date + '.$this->interval('1 year')))
-                ->orderByDesc('report_date')->limit(100)->get() : collect(),
+                ->orderByDesc('report_date')->limit(100)->get(),
         ]);
     }
 
     public function reviewReport(Request $request, ClientReport $report): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user->isSupervisor() || $user->isHeadOfSales() || $user->isAdmin(), 403);
+        abort_unless($user->isHeadOfSales() || $user->isAdmin(), 403);
         $data = $request->validate(['comment' => ['nullable', 'string', 'max:2000']]);
 
         if (! empty($data['comment'])) {
@@ -212,7 +208,7 @@ class PipelineController extends Controller
     }
 
     /**
-     * A board or list row: the opportunity with its owner, supervisor and flags.
+     * A board or list row: the opportunity with its owner and flags.
      *
      * @param  Collection<int, User>  $users
      * @return array<string, mixed>
@@ -220,7 +216,6 @@ class PipelineController extends Controller
     private function row(Opportunity $opportunity, Collection $users): array
     {
         $owner = $users->get($opportunity->ownerRmId() ?? 0);
-        $supervisor = $owner?->isSupervisor() ? $owner : $users->get($owner?->supervisor_id ?? 0);
         $next = $opportunity->nextActions->sortBy('due_date')->first();
 
         return [
@@ -228,11 +223,10 @@ class PipelineController extends Controller
             'client' => $opportunity->client(),
             'stage' => $opportunity->stage,
             'owner' => $owner,
-            'supervisor' => $supervisor,
             'next' => $next,
             'overdue' => $next?->due_date->lt(today()) ?? false,
             'stale' => $opportunity->isStale(),
-            'orphan' => $owner === null || ! $owner->is_active || ($owner->isRm() && ! $owner->supervisor_id),
+            'orphan' => $owner === null || ! $owner->is_active,
             'days' => $opportunity->daysInStage(),
         ];
     }

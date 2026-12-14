@@ -247,7 +247,7 @@
     @if ($jo->isOpen() && (auth()->user()->isAdmin() || $jo->rm_id === auth()->id() || $canAssign || $jo->execution_manager_id === auth()->id()))
         <form method="POST" action="{{ route('execution.cancel', $jo) }}" class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-wrap items-end gap-3">
             @csrf
-            <div class="flex-1 min-w-0"><label for="cancel_reason" class="field-label">Cancel this job order (goes to the supervisor and the Head of Sales for approval)</label><input type="text" id="cancel_reason" name="reason" required minlength="10" class="field-control" placeholder="Why should it be cancelled?"></div>
+            <div class="flex-1 min-w-0"><label for="cancel_reason" class="field-label">Cancel this job order (goes to the Head of Sales for approval)</label><input type="text" id="cancel_reason" name="reason" required minlength="10" class="field-control" placeholder="Why should it be cancelled?"></div>
             <button class="btn btn-secondary">Request cancellation</button>
         </form>
     @endif

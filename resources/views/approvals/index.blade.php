@@ -6,7 +6,7 @@
     @if (auth()->user()->isAdmin())
         <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm">
             <h2 class="font-medium text-ink">Stand-in approvers</h2>
-            <p class="text-xs text-ink-faint">While a supervisor or the Head of Sales is away, someone else decides their requests. Each step says who they stood in for.</p>
+            <p class="text-xs text-ink-faint">While the Sales Admin or the Head of Sales is away, someone else decides their requests. Each step says who they stood in for.</p>
             <ul class="mt-3 divide-y divide-border text-sm">
                 @forelse ($delegates as $d)
                     <li class="py-2 flex flex-wrap items-center justify-between gap-2"><span><span class="font-medium">{{ $d->delegate?->name }}</span> for {{ $d->user?->name }} · {{ $d->starts_on->format('d M Y') }} to {{ $d->ends_on->format('d M Y') }}</span>

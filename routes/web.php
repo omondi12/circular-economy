@@ -44,7 +44,8 @@ Route::middleware('dashboard.key')->group(function () {
     Route::get('/state-corporations/{stateCorporation}', [DashboardController::class, 'stateCorporationShow'])->name('state-corporations.show');
     Route::get('/relationship-managers', [DashboardController::class, 'relationshipManagersIndex'])->name('relationship-managers.index');
     Route::get('/relationship-managers/{rm}', [DashboardController::class, 'relationshipManagerShow'])->name('relationship-managers.show');
-    Route::get('/supervisors', [DashboardController::class, 'supervisorsIndex'])->name('supervisors.index');
+    // The supervisors' register went with the supervisors (2026-12-14)
+    Route::redirect('/supervisors', '/relationship-managers', 301);
     Route::get('/material-items', [DashboardController::class, 'materialItemsIndex'])->name('material-items.index');
     Route::get('/feasibility-study', [DashboardController::class, 'feasibilityStudyIndex'])->name('feasibility-study.index');
     Route::get('/reports', [ClientReportController::class, 'all'])->name('reports.index');
@@ -124,29 +125,9 @@ Route::prefix('rm')->name('rm.')->middleware(['auth', 'role:rm,admin'])->group(f
     Route::post('/lsos/{lso}/payments', [LsoController::class, 'storePayment'])->name('lsos.payments.store');
 });
 
-// A supervisor's own version of the RM client/report routes above, for a
-// client assigned directly to them rather than delegated to their RM
-// team (2026-10-26, per the boss - "we had put supervisor to have
-// clients, we need to enable them to log a report"). Same controller
-// actions as the rm.* routes - every query inside them already matched
-// by user id, not role - just reachable at a path a supervisor's role
-// is actually allowed into. No collections/LSO routes here: this is
-// specifically about a supervisor logging a report, not taking on an
-// RM's full data-entry workflow.
-Route::prefix('supervisor')->name('supervisor.')->middleware(['auth', 'role:supervisor,admin'])->group(function () {
-    Route::get('/clients', [ClientReportController::class, 'rmClients'])->name('clients.index');
-    Route::get('/clients/{client}/reports', [ClientReportController::class, 'rmShow'])->name('clients.reports.index');
-    Route::post('/clients/{client}/reports', [ClientReportController::class, 'rmStore'])->name('clients.reports.store');
-    Route::get('/entities/{entity}/reports', [ClientReportController::class, 'rmEntityShow'])->name('entities.reports.index');
-    Route::post('/entities/{entity}/reports', [ClientReportController::class, 'rmEntityStore'])->name('entities.reports.store');
-
-    Route::get('/reports/{report}/edit', [ClientReportController::class, 'rmEditReport'])->name('reports.edit');
-    Route::put('/reports/{report}', [ClientReportController::class, 'rmUpdateReport'])->name('reports.update');
-});
-
 // Sales pipeline, approvals and execution (2026-11-30, Prompt v2 phases C to E). Who may do what on each record is
 // checked in OpportunityService, ApprovalService and ExecutionService; these groups only keep out roles with no part.
-Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,office_admin,execution_manager,head_of_operations,execution_admin,finance_officer'])->group(function () {
+Route::middleware(['auth', 'role:rm,head_of_sales,sales_admin,admin,office_admin,execution_manager,head_of_operations,execution_admin,finance_officer'])->group(function () {
     Route::get('/pipeline', [PipelineController::class, 'index'])->name('pipeline.index');
     Route::get('/pipeline/review', [PipelineController::class, 'review'])->name('pipeline.review');
     Route::get('/my-day', [PipelineController::class, 'myDay'])->name('pipeline.my-day');
@@ -193,23 +174,22 @@ Route::middleware(['auth', 'role:rm,supervisor,head_of_sales,sales_admin,admin,o
 });
 
 // A requester's own facilitation (transport/airtime) requests - RMs,
-// Supervisors, Office Admins and Operations all request for themselves
+// Office Admins and Operations all request for themselves
 // (2026-09-28); admins can reach it too (harmless, they just won't have
 // anything to request in practice).
-Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:rm,supervisor,office_admin,admin,execution_manager,head_of_sales,sales_admin,head_of_operations,execution_admin'])->group(function () {
+Route::prefix('requisitions')->name('requisitions.')->middleware(['auth', 'role:rm,office_admin,admin,execution_manager,head_of_sales,sales_admin,head_of_operations,execution_admin'])->group(function () {
     Route::get('/', [RequisitionController::class, 'mine'])->name('mine');
     Route::post('/', [RequisitionController::class, 'store'])->name('store');
 });
 
-// Admin area - manage RM accounts and review the audit log. Supervisors get
-// the same access as admins here (2026-09-05 decision), just under their
-// own login so their actions are attributed to them, not shared credentials.
+// Admin area - manage RM accounts and review the audit log. The Head of Sales
+// gets the RM pages here (since supervisors were removed, 2026-12-14).
 // Operations gets the same breadth too (2026-09-28), deliberately excluded
 // from Requisitions/Facilitation and Nawiri Treasury - see the
 // ROLE_EXECUTION_MANAGER docblock on the User model. Office Admin also gets it
 // (2026-09-28) - unlike Operations, on top of their existing Requisitions
 // and Nawiri Treasury access, not instead of it.
-Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,execution_manager,office_admin,head_of_operations,execution_admin'])->group(function () {
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,execution_manager,office_admin,head_of_operations,execution_admin,head_of_sales'])->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::get('/users', [AdminController::class, 'users'])->name('users');
     Route::get('/users/create', [AdminController::class, 'createUser'])->name('users.create');
@@ -232,7 +212,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervis
     Route::post('/assign-rms/clients/distribute', [AdminController::class, 'distributeClients'])->name('assign-rms.clients.distribute');
     Route::post('/assign-rms/clients/{stateCorporation}', [AdminController::class, 'assignClientRm'])->name('assign-rms.clients.update');
     Route::post('/assign-rms/clients/{stateCorporation}/ceo', [AdminController::class, 'updateClientCeo'])->name('assign-rms.clients.ceo');
-    Route::post('/assign-rms/supervisor/{user}', [AdminController::class, 'assignRmSupervisor'])->name('assign-rms.supervisor.update');
 
     Route::get('/clients/{client}/reports', [ClientReportController::class, 'index'])->name('clients.reports.index');
     Route::post('/clients/{client}/reports', [ClientReportController::class, 'store'])->name('clients.reports.store');
@@ -246,9 +225,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervis
     Route::get('/lso-lots', [LsoController::class, 'lsoLotsIndex'])->name('lso-lots.index');
 
     Route::get('/allocation', [RmAllocationController::class, 'index'])->name('allocation.index');
-    Route::post('/allocation/areas', [RmAllocationController::class, 'saveAreas'])->name('allocation.areas');
-    Route::get('/allocation/balance/{supervisor}', [RmAllocationController::class, 'balance'])->name('allocation.balance');
-    Route::post('/allocation/balance/{supervisor}', [RmAllocationController::class, 'applyBalance'])->name('allocation.balance.apply');
     Route::get('/allocation/random', [RmAllocationController::class, 'random'])->name('allocation.random');
     Route::post('/allocation/random', [RmAllocationController::class, 'applyRandom'])->name('allocation.random.apply');
 
@@ -273,14 +249,14 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,office_a
     Route::put('/nawiri-treasury', [NawiriTreasuryController::class, 'update'])->name('nawiri-treasury.update');
 });
 
-// Requisition approvals - admin, supervisor, AND office_admin (2026-09-19)
+// Requisition approvals - admin, office_admin (2026-09-19) and the Head of Sales (2026-12-14)
 // can all view, approve, and decline. Only Office Admins can pay. Kept as
 // its own group (still under /admin/... URLs for continuity) rather than
 // inside the main admin group
 // above, since an Office Admin should NOT reach the rest of /admin
 // (clients, ministries, team accounts, audit log) - see the
 // ROLE_OFFICE_ADMIN docblock on the User model.
-Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,supervisor,office_admin'])->group(function () {
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,office_admin,head_of_sales'])->group(function () {
     Route::get('/requisitions', [RequisitionController::class, 'adminIndex'])->name('requisitions.index');
     Route::get('/requisitions/export', [RequisitionController::class, 'exportApproved'])->name('requisitions.export');
     Route::get('/requisitions/{requisition}/edit', [RequisitionController::class, 'edit'])->name('requisitions.edit');

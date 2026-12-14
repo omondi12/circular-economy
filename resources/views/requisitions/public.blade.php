@@ -1,7 +1,7 @@
 <x-layout title="Facilitation" wide>
         <x-page-header
             title="Facilitation"
-            subtitle="Daily transport and airtime requests across every RM and Supervisor."
+            subtitle="Daily transport and airtime requests across every RM and staff member."
             :back="route('dashboard')"
             back-label="Back to dashboard"
         />

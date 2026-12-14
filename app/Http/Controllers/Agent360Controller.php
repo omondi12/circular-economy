@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Agent 360 API: Westport's RMs and supervisors, their assigned clients and activity, and their logins.
+ * Agent 360 API: Westport's RMs, their assigned clients and activity, and their logins.
  * Contract: docs/agent360-api.md
  */
 class Agent360Controller extends Controller
@@ -130,7 +130,6 @@ class Agent360Controller extends Controller
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'regex:/^254(?:7|1)\d{8}$/'],
             'email' => ['required', 'email', 'max:255'],
-            'supervisor_id' => ['nullable', 'integer'],
         ]);
 
         $result = $this->agents->create($data);
@@ -138,18 +137,9 @@ class Agent360Controller extends Controller
         return response()->json(['data' => $result['agent'], 'created' => $result['created'], 'temporary_password' => $result['temporary_password']], $result['created'] ? 201 : 200);
     }
 
-    public function setSupervisor(Request $request, string $id): JsonResponse
-    {
-        $data = $request->validate(['supervisor_id' => ['nullable', 'integer']]);
-        $supervisor = isset($data['supervisor_id']) ? ($this->agents->find((string) $data['supervisor_id']) ?? abort(422, 'No such supervisor.')) : null;
-
-        return response()->json(['data' => $this->agents->setSupervisor($this->agents->find($id) ?? abort(404), $supervisor)]);
-    }
-
     /**
      * Agent 360 gives a client (a clients record: sc-… a state corporation, ge-… a ministry, state department or
-     * institution) to another RM. Body: agent_id. 404 for an unknown client; 422 for a user who is not an active RM or
-     * supervisor.
+     * institution) to another RM. Body: agent_id. 404 for an unknown client; 422 for a user who is not an active RM.
      */
     public function assignClient(Request $request, string $id): JsonResponse
     {
@@ -157,11 +147,6 @@ class Agent360Controller extends Controller
         $rm = $this->agents->find((string) $data['agent_id']) ?? abort(422, 'No such RM.');
 
         return response()->json(['data' => $this->agents->assignClient($id, $rm)]);
-    }
-
-    public function makeSupervisor(string $id): JsonResponse
-    {
-        return response()->json(['data' => $this->agents->makeSupervisor($this->agents->find($id) ?? abort(404))]);
     }
 
     public function deactivate(string $id): JsonResponse

@@ -23,9 +23,9 @@ class ClientManagementTest extends TestCase
         return User::factory()->create(['role' => User::ROLE_RM, 'phone_number' => $phone, 'is_active' => true]);
     }
 
-    private function makeSupervisor(string $phone = '254700000503'): User
+    private function makeHeadOfSales(string $phone = '254700000503'): User
     {
-        return User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'phone_number' => $phone]);
+        return User::factory()->create(['role' => User::ROLE_HEAD_OF_SALES, 'phone_number' => $phone]);
     }
 
     private function makeClient(string $name): StateCorporation
@@ -64,11 +64,11 @@ class ClientManagementTest extends TestCase
         $this->assertSame(1, StateCorporation::where('name', 'Existing Client')->count());
     }
 
-    public function test_a_supervisor_cannot_add_a_client(): void
+    public function test_the_head_of_sales_cannot_add_a_client(): void
     {
-        $supervisor = $this->makeSupervisor();
+        $headOfSales = $this->makeHeadOfSales();
 
-        $this->actingAs($supervisor)->post(route('admin.assign-rms.clients.store'), [
+        $this->actingAs($headOfSales)->post(route('admin.assign-rms.clients.store'), [
             'name' => 'Should Not Exist',
             'classification' => 'State Corporation',
         ])->assertForbidden();
@@ -121,12 +121,12 @@ class ClientManagementTest extends TestCase
         $this->assertDatabaseHas('state_corporations', ['id' => $client->id]);
     }
 
-    public function test_a_supervisor_cannot_delete_a_client(): void
+    public function test_the_head_of_sales_cannot_delete_a_client(): void
     {
-        $supervisor = $this->makeSupervisor();
+        $headOfSales = $this->makeHeadOfSales();
         $client = $this->makeClient('Protected Client');
 
-        $this->actingAs($supervisor)->delete(route('admin.assign-rms.clients.destroy', $client))->assertForbidden();
+        $this->actingAs($headOfSales)->delete(route('admin.assign-rms.clients.destroy', $client))->assertForbidden();
 
         $this->assertDatabaseHas('state_corporations', ['id' => $client->id]);
     }

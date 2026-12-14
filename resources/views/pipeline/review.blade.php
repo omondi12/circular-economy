@@ -53,7 +53,7 @@
         @if ($broad)
             <section class="bg-panel border border-border rounded-xl p-5 shadow-sm">
                 <h2 class="font-medium text-ink">Needs reassignment <span class="text-ink-faint tabular-nums">{{ $orphans->count() }}</span></h2>
-                <p class="text-xs text-ink-faint">No RM, a deactivated RM, or an RM with no supervisor. Reassign on Assign RMs.</p>
+                <p class="text-xs text-ink-faint">No RM, or a deactivated RM. Reassign on Assign RMs.</p>
                 <ul class="mt-3 divide-y divide-border text-sm">
                     @foreach ($orphans as $o)
                         <li class="py-2"><a href="{{ route('pipeline.show', $o) }}" class="text-brand-700 hover:underline">{{ $o->client()?->name }}</a> · {{ $o->ownerRm()?->name ?? 'No RM' }}</li>

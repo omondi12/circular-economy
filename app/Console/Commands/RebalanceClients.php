@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\File;
  * RMs. "poolable" is everything else, PLUS any protected client that has
  * no RM right now regardless of the reason (2026-09-08: several of these
  * excel entries named Josephine Wambui, Dennis Thuo and Ken Wambu, who
- * were later promoted to Supervisor - promoting an RM frees whatever they
+ * were later moved to another role - moving an RM off the role frees whatever they
  * held, per AdminController::updateUser - and those freed pilot clients
  * were then getting silently skipped forever by this command, since
  * "protected" used to mean "never touch this name" even once nothing was

@@ -19,7 +19,7 @@ class ChairmanCommentController extends Controller
     public function index(Request $request): View
     {
         $this->authorizeWriter($request->user());
-        $rms = User::assignableRms()->with('supervisor:id,name')->orderBy('name')->get(['id', 'name', 'supervisor_id']);
+        $rms = User::assignableRms()->orderBy('name')->get(['id', 'name']);
         $rmId = ctype_digit((string) $request->query('rm')) ? (int) $request->query('rm') : null;
 
         return view('admin.chairman-comments.index', [

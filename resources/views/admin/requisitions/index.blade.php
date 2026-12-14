@@ -15,7 +15,7 @@
         <div data-requisition-content>
         <x-page-header
             title="Requisitions"
-            subtitle="Admins, supervisors and office admins can review approvals. Only office admins can make payments."
+            subtitle="Admins, the Head of Sales and office admins can review approvals. Only office admins can make payments."
             :back="route('admin.dashboard')"
             back-label="Back to admin"
         >

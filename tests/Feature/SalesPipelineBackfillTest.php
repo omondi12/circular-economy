@@ -170,14 +170,10 @@ class SalesPipelineBackfillTest extends TestCase
         }
     }
 
-    public function test_an_opportunity_needs_reassignment_when_its_rm_is_gone_or_has_no_supervisor(): void
+    public function test_an_opportunity_needs_reassignment_only_when_its_rm_is_gone(): void
     {
-        $supervisor = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'phone_number' => '254700000902']);
         $client = $this->client('Kenya Pipeline');
 
-        $this->assertTrue($client->opportunities()->sole()->needsReassignment());
-
-        $this->rm->update(['supervisor_id' => $supervisor->id]);
         $this->assertFalse($client->opportunities()->sole()->needsReassignment());
 
         $this->rm->update(['is_active' => false]);

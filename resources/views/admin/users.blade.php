@@ -2,7 +2,7 @@
 
         <x-page-header
             title="Team Accounts"
-            :subtitle="auth()->user()->isAdmin() ? $users->count().' account(s) - Relationship Managers, Supervisors and Office Admins.' : $users->count().' RM(s) on your team.'"
+            :subtitle="auth()->user()->isAdmin() ? $users->count().' account(s) - Relationship Managers and staff.' : $users->count().' RM(s).'"
             :back="route('admin.dashboard')"
             back-label="Back to admin"
         >
@@ -21,9 +21,6 @@
                         <th class="px-4 py-2 font-medium">Name</th>
                         <th class="px-4 py-2 font-medium">Email</th>
                         <th class="px-4 py-2 font-medium">Role</th>
-                        @if (auth()->user()->isAdmin())
-                            <th class="px-4 py-2 font-medium">Reports to</th>
-                        @endif
                         <th class="px-4 py-2 font-medium">Status</th>
                         <th class="px-4 py-2 font-medium">Action</th>
                     </tr>
@@ -34,21 +31,14 @@
                             <td class="px-4 py-3 font-medium">{{ $user->name }}</td>
                             <td class="px-4 py-3 text-ink-faint">{{ $user->email }}</td>
                             <td class="px-4 py-3">
-                                @if ($user->isSupervisor())
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-xs font-medium">Supervisor</span>
+                                @if ($user->isRm())
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-panel-muted text-ink-muted text-xs font-medium">RM</span>
                                 @elseif ($user->isOfficeAdmin())
                                     <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-gold-100 text-gold-700 text-xs font-medium">Office Admin</span>
-                                @elseif ($user->isManagementStaff())
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-xs font-medium">{{ $user->roleLabel() }}</span>
                                 @else
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-panel-muted text-ink-muted text-xs font-medium">RM</span>
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-xs font-medium">{{ $user->roleLabel() }}</span>
                                 @endif
                             </td>
-                            @if (auth()->user()->isAdmin())
-                                <td class="px-4 py-3 text-ink-faint">
-                                    {{ $user->isRm() ? ($user->supervisor->name ?? '—') : ($user->isSupervisor() ? (\App\Models\User::headOfSales()?->name ?? 'Head of Sales (not set)') : '—') }}
-                                </td>
-                            @endif
                             <td class="px-4 py-3">
                                 @if ($user->is_active)
                                     <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-brand-50 text-brand-800 text-xs font-medium">Active</span>
@@ -84,7 +74,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ auth()->user()->isAdmin() ? 6 : 5 }}"><x-empty-state title="No accounts yet." /></td>
+                            <td colspan="5"><x-empty-state title="No accounts yet." /></td>
                         </tr>
                     @endforelse
                 </tbody>

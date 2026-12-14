@@ -8,12 +8,11 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'phone_number', 'password', 'role', 'is_active', 'supervisor_id', 'acting_supervisor', 'profile_photo_path'])]
+#[Fillable(['name', 'email', 'phone_number', 'password', 'role', 'is_active', 'profile_photo_path'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -24,14 +23,12 @@ class User extends Authenticatable
 
     public const ROLE_RM = 'rm';
 
-    public const ROLE_SUPERVISOR = 'supervisor';
-
     /**
      * A staff role originally focused on Requisitions only (2026-09-19):
-     * can approve/decline/pay RM and Supervisor requests, and can submit
-     * their own - but their own request needs a Supervisor's (or Admin's)
-     * approval, never another Office Admin's, since office admins have no
-     * oversight authority over each other. Also manages Nawiri Treasury.
+     * can approve/decline/pay RMs' requests, and can submit their own -
+     * but their own request needs an Admin's approval, never another
+     * Office Admin's, since office admins have no oversight authority
+     * over each other. Also manages Nawiri Treasury.
      * Widened (2026-09-28) to the rest of /admin too - clients, ministries,
      * state departments, RM performance, assign-rms, team accounts, audit
      * log - same breadth as ROLE_EXECUTION_MANAGER, but on top of Requisitions and
@@ -52,10 +49,10 @@ class User extends Authenticatable
     public const ROLE_EXECUTION_MANAGER = 'execution_manager';
 
     /**
-     * Head of Sales (2026-11-30, the same role as Agent 360's): every supervisor reports to them, and through them
-     * every RM; the final approver of job orders, closings and deletions. Sales only (the boss, 2026-11-30): the
-     * pipeline, reviews, approvals and the sales dashboard, with no admin functions (no accounts, allocation, audit
-     * log, finance or execution).
+     * Head of Sales (2026-11-30, the same role as Agent 360's): every RM reports to them; the final approver of job
+     * orders, closings and deletions. Since supervisors were removed (2026-12-14) they also do what supervisors did:
+     * every RM's requests and requisitions, LSO payments, Team Accounts (RMs only), RM performance and the audit log.
+     * No allocation, finance or execution.
      */
     public const ROLE_HEAD_OF_SALES = 'head_of_sales';
 
@@ -90,7 +87,6 @@ class User extends Authenticatable
     public const ROLE_LABELS = [
         self::ROLE_ADMIN => 'Admin',
         self::ROLE_HEAD_OF_SALES => 'Head of Sales',
-        self::ROLE_SUPERVISOR => 'Supervisor',
         self::ROLE_RM => 'RM',
         self::ROLE_SALES_ADMIN => 'Sales Admin',
         // Shown as Head of Execution since 2026-12-07 (the boss); the role key is unchanged
@@ -107,7 +103,7 @@ class User extends Authenticatable
      * @var list<string>
      */
     public const ASSIGNABLE_ROLES = [
-        self::ROLE_RM, self::ROLE_SUPERVISOR, self::ROLE_SALES_ADMIN, self::ROLE_HEAD_OF_SALES,
+        self::ROLE_RM, self::ROLE_SALES_ADMIN, self::ROLE_HEAD_OF_SALES,
         self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN,
         self::ROLE_FINANCE_OFFICER,
     ];
@@ -131,7 +127,6 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
-            'acting_supervisor' => 'boolean',
         ];
     }
 
@@ -213,44 +208,11 @@ class User extends Authenticatable
     }
 
     /**
-     * The supervisor an RM reports to (2026-09-06: each RM now belongs to
-     * exactly one supervisor, who does that RM's client reporting).
-     */
-    public function supervisor(): BelongsTo
-    {
-        return $this->belongsTo(self::class, 'supervisor_id');
-    }
-
-    /**
-     * The RMs under this supervisor. Only meaningful for a supervisor
-     * account - an RM's own `rms()` is always empty.
-     */
-    /**
      * Job orders given to this Execution Manager.
      */
     public function executionJobOrders(): HasMany
     {
         return $this->hasMany(JobOrder::class, 'execution_manager_id');
-    }
-
-    public function rms(): HasMany
-    {
-        return $this->hasMany(self::class, 'supervisor_id');
-    }
-
-    /**
-     * RMs with no supervisor at all (2026-09-19: this happens whenever an
-     * RM's supervisor is converted to a different role - updateUser()
-     * correctly frees the RM rather than leaving them reporting to a
-     * non-supervisor, but that RM's clients/ministries would then be
-     * invisible to *every* supervisor's visibleTo() scope forever, since
-     * they belong to nobody's team. StateCorporation/GovernmentEntity
-     * scopeVisibleTo() treat these the same as unassigned - visible to
-     * any supervisor - so nothing gets silently orphaned out of view.
-     */
-    public function scopeOrphanedRms($query)
-    {
-        return $query->where('role', self::ROLE_RM)->whereNull('supervisor_id');
     }
 
     public function isAdmin(): bool
@@ -261,11 +223,6 @@ class User extends Authenticatable
     public function isRm(): bool
     {
         return $this->role === self::ROLE_RM;
-    }
-
-    public function isSupervisor(): bool
-    {
-        return $this->role === self::ROLE_SUPERVISOR;
     }
 
     public function isOfficeAdmin(): bool
@@ -289,28 +246,12 @@ class User extends Authenticatable
     }
 
     /**
-     * Acting supervisor for every RM (2026-12-07, the boss: the Head of Sales, while supervisors are being replaced).
-     * They do all of a supervisor's work, for all RMs, alongside their own role. An admin switches it in Team Accounts.
+     * Manages this RM's account (name, contacts, password, active or not): the Head of Sales, for every RM (as the
+     * acting supervisor did from 2026-12-07; supervisors were removed 2026-12-14). Admins manage every account.
      */
-    public function isActingSupervisor(): bool
+    public function managesRm(User $rm): bool
     {
-        return (bool) $this->acting_supervisor && $this->is_active && ! $this->isSupervisor();
-    }
-
-    /**
-     * Does supervisors' work: a supervisor, or an acting supervisor.
-     */
-    public function doesSupervisorWork(): bool
-    {
-        return $this->isSupervisor() || $this->isActingSupervisor();
-    }
-
-    /**
-     * Supervises this RM: their own supervisor, or an acting supervisor (every RM).
-     */
-    public function supervisesRm(User $rm): bool
-    {
-        return $rm->isRm() && ($this->isActingSupervisor() || ($this->isSupervisor() && $rm->supervisor_id === $this->id));
+        return $rm->isRm() && $this->isHeadOfSales();
     }
 
     public function isSalesAdmin(): bool
@@ -347,7 +288,7 @@ class User extends Authenticatable
     }
 
     /**
-     * The Head of Sales every supervisor reports to (2026-11-30): the active one, the first if there are several.
+     * The Head of Sales every RM reports to (2026-11-30): the active one, the first if there are several.
      */
     public static function headOfSales(): ?self
     {
@@ -370,7 +311,7 @@ class User extends Authenticatable
      * already applied to approval via canApproveRequisition(). Without
      * this, Pay only checked the role, so an Office Admin who submitted
      * their own request could approve-and-pay themselves once a
-     * supervisor/admin approved it - a gap the boss asked to close.
+     * an admin approved it - a gap the boss asked to close.
      */
     public function canPayRequisition(Requisition $requisition): bool
     {
@@ -383,26 +324,23 @@ class User extends Authenticatable
     }
 
     /**
-     * Supervisors get the same admin-area access as admins (per the boss's
-     * decision, 2026-09-05) - a distinct role so their actions are their
-     * own in the audit log, rather than everyone sharing the admin login.
-     * Office Admins are deliberately excluded - see the ROLE_OFFICE_ADMIN
-     * docblock.
+     * The admin area: admins, the operations roles, Office Admins, and the Head of Sales (since supervisors were
+     * removed, 2026-12-14, for the RM pages they used).
      */
     public function canAccessAdminArea(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN], true) || $this->isActingSupervisor();
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN, self::ROLE_HEAD_OF_SALES], true);
     }
 
     /**
-     * Who can reach the requisitions approval page/actions at all - admins
-     * and supervisors (as before), plus Office Admins now (2026-09-19).
+     * Who can reach the requisitions approval page/actions at all - admins,
+     * Office Admins (2026-09-19) and the Head of Sales (2026-12-14).
      * Whether they can approve one specific request is a narrower question
      * - see canApproveRequisition() below.
      */
     public function canApproveRequisitions(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OFFICE_ADMIN], true) || $this->isActingSupervisor();
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_SALES], true);
     }
 
     /**
@@ -423,8 +361,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Who can allocate RMs (2026-11-03): supervisor areas, the allocation rules check, balancing a team and moving
-     * RMs between supervisors. Operations included - the operator does the allocating herself.
+     * Who can allocate RMs (2026-11-03): the allocation rules check and balancing clients between RMs. Operations
+     * included - the operator does the allocating herself.
      */
     public function canAllocateRms(): bool
     {
@@ -450,12 +388,11 @@ class User extends Authenticatable
      * public requisition views (to decide whether to show the Approve/
      * Decline buttons for that row). Admins are unrestricted, including
      * approving their own - same as everywhere else in the app.
-     * Supervisors and Office Admins can approve anyone's request except
-     * their own - except an Office Admin's or an Operations account's
-     * request, which needs a full Admin or an Office Admin (2026-10-05,
-     * so Office Admins can approve each other's and Operations' requests
-     * - still never their own). A Supervisor doesn't oversee either role,
-     * so stays excluded.
+     * The Head of Sales and Office Admins can approve anyone's request
+     * except their own - except an Office Admin's or an Operations
+     * account's request, which needs a full Admin or an Office Admin
+     * (2026-10-05, so Office Admins can approve each other's and
+     * Operations' requests - still never their own).
      */
     public function canApproveRequisition(Requisition $requisition): bool
     {
@@ -480,7 +417,7 @@ class User extends Authenticatable
 
     /**
      * Who can confirm/reject a recorded LSO payment - the same role set
-     * as canApproveRequisitions() (admin, supervisor, office admin), since
+     * as canApproveRequisitions() (admin, office admin, Head of Sales), since
      * this is the equivalent "someone other than the person who recorded
      * it verifies it" step, just for money coming in rather than going
      * out. Operations is deliberately excluded, same as Requisitions'
@@ -488,7 +425,7 @@ class User extends Authenticatable
      */
     public function canManageLsoFinance(): bool
     {
-        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_OFFICE_ADMIN], true) || $this->isActingSupervisor();
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_OFFICE_ADMIN, self::ROLE_HEAD_OF_SALES], true);
     }
 
     /**
@@ -522,7 +459,7 @@ class User extends Authenticatable
     /**
      * RM targets are a finance-policy action, so this is deliberately
      * narrower than canManageLsoFinance() - admin and office admin only,
-     * same tier as Nawiri Treasury, not supervisor/operations.
+     * same tier as Nawiri Treasury, not sales/operations.
      */
     public function canManageRmTargets(): bool
     {
@@ -538,7 +475,7 @@ class User extends Authenticatable
     public function homeRouteName(): string
     {
         return match ($this->role) {
-            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN => 'admin.dashboard',
+            self::ROLE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN => 'admin.dashboard',
             self::ROLE_HEAD_OF_SALES => 'sales.dashboard',
             self::ROLE_SALES_ADMIN => 'approvals.index',
             self::ROLE_OFFICE_ADMIN => 'admin.requisitions.index',
@@ -550,7 +487,7 @@ class User extends Authenticatable
     public function homeLabel(): string
     {
         return match ($this->role) {
-            self::ROLE_ADMIN, self::ROLE_SUPERVISOR, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN => 'Admin',
+            self::ROLE_ADMIN, self::ROLE_EXECUTION_MANAGER, self::ROLE_HEAD_OF_OPERATIONS, self::ROLE_EXECUTION_ADMIN => 'Admin',
             self::ROLE_HEAD_OF_SALES => 'Sales',
             self::ROLE_SALES_ADMIN => 'Approvals',
             self::ROLE_OFFICE_ADMIN => 'Requisitions',
@@ -589,27 +526,6 @@ class User extends Authenticatable
                 ['label' => 'My Clients', 'route' => 'rm.clients.index', 'pattern' => 'rm.clients.*'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
-            // Supervisors only (not operations) get "My Clients" - a
-            // supervisor can now have a client assigned directly to them
-            // (2026-10-26), same as an RM, so they need the same
-            // self-service entry point to log a report against it.
-            $this->isSupervisor() => [
-                ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
-                ['label' => 'Review', 'route' => 'pipeline.review', 'pattern' => 'pipeline.review'],
-                ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
-                ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
-                ['label' => 'Sales Dashboard', 'route' => 'sales.dashboard', 'pattern' => 'sales.dashboard'],
-                ['label' => 'My Clients', 'route' => 'supervisor.clients.index', 'pattern' => 'supervisor.clients.*'],
-                ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
-                ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
-                ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],
-                ['label' => 'Orders', 'route' => 'orders.index', 'pattern' => 'orders.*'],
-                ['label' => 'LSOs', 'route' => 'admin.lsos.index', 'pattern' => 'admin.lsos.*'],
-                ['label' => 'Lot 2 Revenue', 'route' => 'admin.lso-lots.index', 'pattern' => 'admin.lso-lots.*'],
-                ['label' => 'RM Targets', 'route' => 'admin.rm-targets.index', 'pattern' => 'admin.rm-targets.*'],
-                ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
-                ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
-            ],
             $this->isSalesAdmin() => [
                 ['label' => 'Job Orders', 'route' => 'job-orders.index', 'pattern' => 'job-orders.*'],
                 ['label' => 'Pipeline', 'route' => 'pipeline.index', 'pattern' => 'pipeline.index'],
@@ -631,17 +547,15 @@ class User extends Authenticatable
                 ['label' => 'Approvals', 'route' => 'approvals.index', 'pattern' => 'approvals.*'],
                 ['label' => 'Reports', 'route' => 'reports.index', 'pattern' => 'reports.*'],
                 ['label' => "Chairman's Comments", 'route' => 'admin.chairman-comments.index', 'pattern' => 'admin.chairman-comments.*'],
-                // Acting supervisor for every RM: a supervisor's pages too
-                ...($this->isActingSupervisor() ? [
-                    ['label' => 'Requisitions', 'route' => 'admin.requisitions.index', 'pattern' => 'admin.requisitions.*'],
-                    ['label' => 'LSOs', 'route' => 'admin.lsos.index', 'pattern' => 'admin.lsos.*'],
-                    ['label' => 'Lot 2 Revenue', 'route' => 'admin.lso-lots.index', 'pattern' => 'admin.lso-lots.*'],
-                    ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
-                    ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
-                    ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],
-                    ['label' => 'RM Targets', 'route' => 'admin.rm-targets.index', 'pattern' => 'admin.rm-targets.*'],
-                    ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
-                ] : []),
+                // What supervisors had (2026-12-14)
+                ['label' => 'Requisitions', 'route' => 'admin.requisitions.index', 'pattern' => 'admin.requisitions.*'],
+                ['label' => 'LSOs', 'route' => 'admin.lsos.index', 'pattern' => 'admin.lsos.*'],
+                ['label' => 'Lot 2 Revenue', 'route' => 'admin.lso-lots.index', 'pattern' => 'admin.lso-lots.*'],
+                ['label' => 'Team Accounts', 'route' => 'admin.users', 'pattern' => 'admin.users*'],
+                ['label' => 'Assign RMs', 'route' => 'admin.assign-rms', 'pattern' => 'admin.assign-rms*'],
+                ['label' => 'RM Performance', 'route' => 'admin.rm-performance', 'pattern' => 'admin.rm-performance'],
+                ['label' => 'RM Targets', 'route' => 'admin.rm-targets.index', 'pattern' => 'admin.rm-targets.*'],
+                ['label' => 'Audit Log', 'route' => 'admin.audit-log', 'pattern' => 'admin.audit-log'],
                 ['label' => 'My Requisitions', 'route' => 'requisitions.mine', 'pattern' => 'requisitions.mine'],
             ],
             $this->isManagementStaff() => [
@@ -699,20 +613,12 @@ class User extends Authenticatable
     }
 
     /**
-     * Assignable RMs a given viewer is allowed to see/assign - an admin
-     * sees every RM (unchanged); a supervisor sees only their own team, per
-     * the boss's "they can only see the ones that are theirs" (2026-09-06).
-     * The RM dropdown on Assign RMs, RM Performance, client reports, and
-     * the Team Accounts list all filter through this one place.
+     * Assignable RMs a given viewer is allowed to see/assign: every one (supervisors' teams were removed,
+     * 2026-12-14). The RM dropdown on Assign RMs, RM Performance, client reports, and the Team Accounts list all
+     * filter through this one place.
      */
     public function scopeVisibleRmsFor($query, self $viewer)
     {
-        $query->assignableRms();
-
-        if ($viewer->isSupervisor()) {
-            $query->where('supervisor_id', $viewer->id);
-        }
-
-        return $query;
+        return $query->assignableRms();
     }
 }

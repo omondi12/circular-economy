@@ -9,7 +9,7 @@
     <dl class="mb-5 grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg bg-brand-50 p-4 text-sm">
         <div><dt class="text-ink-faint">Account</dt><dd class="font-medium">{{ $c?->name }}</dd></div>
         <div><dt class="text-ink-faint">Ministry / under</dt><dd>{{ $c instanceof \App\Models\StateCorporation ? $c->ministryDisplay() : ($c?->parent?->name ?? '—') }}</dd></div>
-        <div><dt class="text-ink-faint">RM / supervisor</dt><dd>{{ $rmUser?->name ?? '—' }}<span class="block text-xs text-ink-faint">{{ $rmUser?->supervisor?->name ?? 'No supervisor' }}</span></dd></div>
+        <div><dt class="text-ink-faint">RM</dt><dd>{{ $rmUser?->name ?? '—' }}</dd></div>
         <div><dt class="text-ink-faint">Job order number</dt><dd>Given when the Head of Sales approves</dd></div>
     </dl>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

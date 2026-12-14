@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\User;
 use Illuminate\Support\Collection;
 
 /**
@@ -66,8 +65,7 @@ class FinanceSummary
     }
 
     /**
-     * An order with the share of its value collected, the balance, how long since it was issued, and its supervisor
-     * (the RM's supervisor, or the RM when they lead the team).
+     * An order with the share of its value collected, the balance and how long since it was issued.
      *
      * @param  array<string, mixed>  $o  an OrderBook row
      * @return array<string, mixed>
@@ -79,10 +77,8 @@ class FinanceSummary
         $cancelled = in_array($o['status'], ['cancelled', 'rejected'], true);
         $executed = ! $cancelled && $value > 0 && $received >= $value;
         $days = $o['date'] ? (int) $o['date']->copy()->startOfDay()->diffInDays(today()) : null;
-        $rm = $o['rm'];
 
         return $o + [
-            'supervisor' => $rm?->role === User::ROLE_SUPERVISOR ? $rm : $rm?->supervisor,
             'balance' => max(0, $value - $received),
             'pct' => $value > 0 ? min(100, round($received / $value * 100, 1)) : null,
             'days' => $days,

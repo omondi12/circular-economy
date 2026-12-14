@@ -44,10 +44,10 @@ class Agent360SsoTest extends TestCase
         $this->assertAuthenticatedAs($this->rm);
     }
 
-    public function test_supervisors_and_admins_from_agent_360_land_on_their_own_home_page(): void
+    public function test_staff_from_agent_360_land_on_their_own_home_page(): void
     {
         foreach ([
-            [User::ROLE_SUPERVISOR, 'admin.dashboard'],
+            [User::ROLE_HEAD_OF_SALES, 'sales.dashboard'],
             [User::ROLE_ADMIN, 'admin.dashboard'],
             [User::ROLE_EXECUTION_MANAGER, 'admin.dashboard'],
             [User::ROLE_OFFICE_ADMIN, 'admin.requisitions.index'],
@@ -61,7 +61,7 @@ class Agent360SsoTest extends TestCase
 
     public function test_forged_expired_reused_or_inactive_passes_are_refused(): void
     {
-        $inactive = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'phone_number' => '254700000401', 'is_active' => false]);
+        $inactive = User::factory()->create(['role' => User::ROLE_HEAD_OF_SALES, 'phone_number' => '254700000401', 'is_active' => false]);
 
         foreach ([
             $this->pass([], sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair())),

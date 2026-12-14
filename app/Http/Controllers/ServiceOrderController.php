@@ -108,7 +108,7 @@ class ServiceOrderController extends Controller
     public function document(ServiceOrder $serviceOrder): StreamedResponse
     {
         $viewer = Auth::user();
-        // The RM themselves; staff who can see that RM (supervisors only their team). Never another RM.
+        // The RM themselves; staff who can see that RM. Never another RM.
         abort_unless($viewer->id === $serviceOrder->user_id
             || (! $viewer->isRm() && User::visibleRmsFor($viewer)->whereKey($serviceOrder->user_id)->exists()), 403);
         abort_unless(Storage::disk('local')->exists($serviceOrder->document_path), 404);

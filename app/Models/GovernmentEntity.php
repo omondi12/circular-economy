@@ -66,23 +66,11 @@ class GovernmentEntity extends Model
     }
 
     /**
-     * Same supervisor scoping as StateCorporation::scopeVisibleTo - a
-     * supervisor manages only ministries assigned to their own RMs, or
-     * still unassigned. Admins are unrestricted.
+     * Every staff user sees every record here: the supervisors' team scoping went with the supervisors (2026-12-14).
+     * Kept so every caller still reads the same.
      */
     public function scopeVisibleTo($query, User $viewer)
     {
-        if (! $viewer->isSupervisor()) {
-            return $query;
-        }
-
-        $rmIds = $viewer->rms()->pluck('id');
-        $orphanedRmIds = User::orphanedRms()->pluck('id');
-
-        return $query->where(function ($q) use ($rmIds, $orphanedRmIds) {
-            $q->whereIn('assigned_rm_id', $rmIds)
-                ->orWhereNull('assigned_rm_id')
-                ->orWhereIn('assigned_rm_id', $orphanedRmIds);
-        });
+        return $query;
     }
 }

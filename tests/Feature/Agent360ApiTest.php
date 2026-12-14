@@ -7,7 +7,6 @@ use App\Models\ClientReport;
 use App\Models\GovernmentEntity;
 use App\Models\JobOrder;
 use App\Models\StateCorporation;
-use App\Models\SupervisorCounty;
 use App\Models\User;
 use App\Support\SalesPipeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,19 +42,18 @@ class Agent360ApiTest extends TestCase
         $this->getJson('/api/agent360/v1/agents', $this->headers)->assertNotFound();
     }
 
-    public function test_it_lists_rms_and_supervisors_but_not_admins_or_demo_accounts(): void
+    public function test_it_lists_rms_but_not_admins_or_demo_accounts(): void
     {
-        $supervisor = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'phone_number' => '254700000201', 'name' => 'Ann Supervisor']);
-        $rm = $this->makeRm(['name' => 'Grace Wambui', 'supervisor_id' => $supervisor->id]);
+        $rm = $this->makeRm(['name' => 'Grace Wambui']);
         User::factory()->create(['role' => User::ROLE_ADMIN, 'phone_number' => '254700000401']);
         User::factory()->create(['role' => User::ROLE_RM, 'phone_number' => '254700000501', 'email' => 'rm@demo.amac-circular.local']);
 
         $this->getJson('/api/agent360/v1/agents', $this->headers)->assertOk()
-            ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.1.id', (string) $rm->id)
-            ->assertJsonPath('data.1.phone', '254700000301')
-            ->assertJsonPath('data.1.role', User::ROLE_RM)
-            ->assertJsonPath('data.1.supervisor_id', (string) $supervisor->id);
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', (string) $rm->id)
+            ->assertJsonPath('data.0.phone', '254700000301')
+            ->assertJsonPath('data.0.role', User::ROLE_RM)
+            ->assertJsonMissingPath('data.0.supervisor_id');
     }
 
     public function test_clients_are_the_state_corporations_and_government_entities_assigned_to_the_rm(): void
@@ -142,46 +140,6 @@ class Agent360ApiTest extends TestCase
             $this->getJson('/api/agent360/v1/agents/records?type='.$type, $this->headers)->assertOk()->assertJsonCount(0, 'data');
         }
         $this->getJson('/api/agent360/v1/agents/records?type=other', $this->headers)->assertStatus(422);
-    }
-
-    public function test_it_lists_each_supervisor_with_their_area_and_team_by_the_allocation_rules(): void
-    {
-        $supervisor = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Milicent Morgan', 'phone_number' => '254700000390', 'email' => 'milicent@wic.test', 'is_active' => true]);
-        $rm = $this->makeRm();
-        $rm->update(['supervisor_id' => $supervisor->id]);
-        foreach (range(1, 9) as $i) {
-            StateCorporation::create(['name' => "Parastatal {$i}", 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $rm->id]);
-        }
-        foreach (['Nakuru', 'Baringo', 'Laikipia', 'Samburu'] as $name) {
-            $county = StateCorporation::create(['name' => "County Government of {$name}", 'classification' => 'County Government', 'phase' => StateCorporation::PHASE_TWO]);
-            SupervisorCounty::create(['supervisor_id' => $supervisor->id, 'state_corporation_id' => $county->id]);
-        }
-
-        $records = $this->getJson('/api/agent360/v1/agents/records?type=supervisors', $this->headers)->assertOk()->json('data');
-
-        $this->assertCount(1, $records);
-        $fields = collect($records[0]['fields'])->pluck('value', 'key');
-        $this->assertSame(['Milicent Morgan', 'Area within the rules', null], [$records[0]['title'], $records[0]['status'], $records[0]['agent_id']]);
-        $this->assertSame([4, 'Baringo, Laikipia, Nakuru, Samburu', 1, 9, 1, '254700000390'], [$fields['counties'], $fields['area'], $fields['rms'], $fields['accounts'], $fields['rms_over'], $fields['phone']]);
-    }
-
-    public function test_agent_360_sets_an_rms_supervisor_and_makes_an_rm_a_supervisor(): void
-    {
-        $rm = $this->makeRm();
-        $peris = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Peris Nduta', 'phone_number' => '254700000391', 'is_active' => true]);
-
-        // Not a supervisor yet
-        $this->postJson("/api/agent360/v1/agents/{$rm->id}/supervisor", ['supervisor_id' => $peris->id], $this->headers)->assertStatus(422);
-
-        $this->postJson("/api/agent360/v1/agents/{$peris->id}/make-supervisor", [], $this->headers)->assertOk()->assertJsonPath('data.role', User::ROLE_SUPERVISOR);
-        $this->postJson("/api/agent360/v1/agents/{$rm->id}/supervisor", ['supervisor_id' => $peris->id], $this->headers)->assertOk()->assertJsonPath('data.supervisor_id', (string) $peris->id);
-        $this->assertSame($peris->id, $rm->fresh()->supervisor_id);
-        $this->assertTrue(AuditLog::where('action', 'agent360.rm_made_supervisor')->exists());
-
-        $this->postJson("/api/agent360/v1/agents/{$rm->id}/supervisor", ['supervisor_id' => null], $this->headers)->assertOk();
-        $this->assertNull($rm->fresh()->supervisor_id);
-        // Only an RM goes in a team
-        $this->postJson("/api/agent360/v1/agents/{$peris->id}/supervisor", ['supervisor_id' => null], $this->headers)->assertStatus(422);
     }
 
     public function test_agent_360_gives_a_client_to_another_rm(): void

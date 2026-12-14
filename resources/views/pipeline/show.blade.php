@@ -3,16 +3,15 @@
     @php
         $o = $opportunity;
         $next = SalesPipeline::nextStage($o->stage);
-        $prefix = auth()->user()->isSupervisor() ? 'supervisor' : 'rm';
         $reportRoute = match (true) {
-            $client instanceof \App\Models\StateCorporation && (auth()->user()->isRm() || auth()->user()->isSupervisor()) => route($prefix.'.clients.reports.index', $client),
+            $client instanceof \App\Models\StateCorporation && auth()->user()->isRm() => route('rm.clients.reports.index', $client),
             $client instanceof \App\Models\StateCorporation && auth()->user()->canAccessAdminArea() => route('admin.clients.reports.index', $client),
-            $client instanceof \App\Models\GovernmentEntity && ($client->assigned_rm_id === auth()->id() || auth()->user()->isAdmin()) => route($prefix.'.entities.reports.index', $client),
+            $client instanceof \App\Models\GovernmentEntity && ($client->assigned_rm_id === auth()->id() || auth()->user()->isAdmin()) => route('rm.entities.reports.index', $client),
             default => null,
         };
     @endphp
 
-    <x-page-header :title="$client?->name ?? 'Client removed'" :subtitle="SalesPipeline::LOTS[$o->lot].' · '.($owner?->name ?? 'No RM').($owner?->supervisor ? ' · supervisor '.$owner->supervisor->name : '')" :back="route('pipeline.index')" back-label="Back to the pipeline">
+    <x-page-header :title="$client?->name ?? 'Client removed'" :subtitle="SalesPipeline::LOTS[$o->lot].' · '.($owner?->name ?? 'No RM')" :back="route('pipeline.index')" back-label="Back to the pipeline">
         <x-slot:actions>
             @if ($reportRoute && $canManage)<a href="{{ $reportRoute }}" class="btn btn-primary">Log a report</a>@endif
         </x-slot:actions>

@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
  * delivered? Job orders by execution stage and Execution Manager, with progress measured in stages and collections
  * and "stalled" meaning no stage movement (ExecutionDashboard). Money is a separate, read-only Finance panel: order
  * value, collected and balance from payments Finance confirmed (OrderBook), where "payment stalled" lives. The sales
- * pipeline moved to the sales dashboard. The originating RM and supervisor show only as attribution.
+ * pipeline moved to the sales dashboard. The originating RM shows only as attribution.
  */
 class LsoExecutionController extends Controller
 {

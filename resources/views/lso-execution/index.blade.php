@@ -97,7 +97,7 @@
         <h2 class="mb-3 font-medium text-ink">Job orders <span class="text-sm font-normal text-ink-faint">· stalled first</span></h2>
         <div class="mb-8 bg-panel border border-border rounded-xl overflow-hidden shadow-sm overflow-x-auto">
             <table data-stack class="w-full text-sm">
-                <thead class="bg-brand-50 text-left text-ink-faint"><tr><th class="px-4 py-2 font-medium">Job order</th><th class="px-4 py-2 font-medium">Client</th><th class="px-4 py-2 font-medium">Stage</th><th class="px-4 py-2 font-medium">Progress</th><th class="px-4 py-2 font-medium">Collections</th><th class="px-4 py-2 font-medium">Execution Manager</th><th class="px-4 py-2 font-medium">RM / supervisor</th></tr></thead>
+                <thead class="bg-brand-50 text-left text-ink-faint"><tr><th class="px-4 py-2 font-medium">Job order</th><th class="px-4 py-2 font-medium">Client</th><th class="px-4 py-2 font-medium">Stage</th><th class="px-4 py-2 font-medium">Progress</th><th class="px-4 py-2 font-medium">Collections</th><th class="px-4 py-2 font-medium">Execution Manager</th><th class="px-4 py-2 font-medium">RM</th></tr></thead>
                 <tbody class="divide-y divide-border">
                     @foreach ($jobOrders as $jo)
                         @php $p = $jo->progress(); @endphp
@@ -108,7 +108,7 @@
                             <td class="px-4 py-3"><span class="tabular-nums">{{ $p['done'] }}/{{ $p['total'] }} stages</span><span class="mt-1 block h-1.5 w-24 overflow-hidden rounded-full bg-panel-muted" aria-hidden="true"><span class="block h-full rounded-full bg-brand-700" style="width: {{ $p['pct'] }}%"></span></span></td>
                             <td class="px-4 py-3 tabular-nums">{{ $jo->collections_count }}{{ $jo->planned_collections ? ' of '.$jo->planned_collections : '' }}</td>
                             <td class="px-4 py-3 whitespace-nowrap">{{ $jo->executionManager?->name ?? 'Unassigned' }}</td>
-                            <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $jo->rm?->name ?? '—' }}<span class="block text-xs text-ink-faint">{{ $jo->rm?->supervisor?->name }}</span></td>
+                            <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $jo->rm?->name ?? '—' }}</td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -132,7 +132,7 @@
             <div class="mt-4 bg-panel border border-border rounded-xl overflow-hidden overflow-x-auto">
                 <table data-stack class="w-full text-sm">
                     <thead class="bg-brand-50 text-left text-ink-faint">
-                        <tr><th class="px-4 py-2 font-medium">Order</th><th class="px-4 py-2 font-medium">Customer</th><th class="px-4 py-2 font-medium">Issued</th><th class="px-4 py-2 font-medium">Payment status</th><th class="px-4 py-2 font-medium text-right">Value</th><th class="px-4 py-2 font-medium text-right">Collected</th><th class="px-4 py-2 font-medium text-right">Balance</th><th class="px-4 py-2 font-medium">Paid</th><th class="px-4 py-2 font-medium">RM / supervisor</th></tr>
+                        <tr><th class="px-4 py-2 font-medium">Order</th><th class="px-4 py-2 font-medium">Customer</th><th class="px-4 py-2 font-medium">Issued</th><th class="px-4 py-2 font-medium">Payment status</th><th class="px-4 py-2 font-medium text-right">Value</th><th class="px-4 py-2 font-medium text-right">Collected</th><th class="px-4 py-2 font-medium text-right">Balance</th><th class="px-4 py-2 font-medium">Paid</th><th class="px-4 py-2 font-medium">RM</th></tr>
                     </thead>
                     <tbody class="divide-y divide-border">
                         @foreach ($orders as $o)
@@ -145,7 +145,7 @@
                                 <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $full($o['received']) }}<span class="block text-xs text-ink-faint">{{ $o['items'] }} {{ $o['kind'] === 'sale' ? ($o['items'] === 1 ? 'payment' : 'payments') : ($o['items'] === 1 ? 'collection' : 'collections') }}</span></td>
                                 <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{{ $full($o['balance']) }}</td>
                                 <td class="px-4 py-3 tabular-nums">{{ $pct($o['pct']) }}</td>
-                                <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $o['rm']?->name ?? '—' }}<span class="block text-xs text-ink-faint">{{ $o['supervisor']?->name ?? 'No supervisor' }}</span></td>
+                                <td class="px-4 py-3 whitespace-nowrap text-ink-muted">{{ $o['rm']?->name ?? '—' }}</td>
                             </tr>
                         @endforeach
                     </tbody>

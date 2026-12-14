@@ -23,7 +23,6 @@
             <div><label for="to" class="field-label">To</label><input type="date" id="to" name="to" value="{{ $filters['to'] }}" class="field-control"></div>
             <div><label for="lot" class="field-label">Lot</label><select id="lot" name="lot" class="field-control"><option value="">All</option>@foreach (SalesPipeline::LOTS as $v => $t)<option value="{{ $v }}" @selected($filters['lot'] === $v)>{{ $t }}</option>@endforeach</select></div>
             <div><label for="stage" class="field-label">Stage</label><select id="stage" name="stage" class="field-control"><option value="">All</option>@foreach (SalesPipeline::STAGES as $v => $t)<option value="{{ $v }}" @selected($filters['stage'] === $v)>{{ $t }}</option>@endforeach</select></div>
-            <div><label for="supervisor_id" class="field-label">Supervisor</label><select id="supervisor_id" name="supervisor_id" class="field-control"><option value="">All</option>@foreach ($supervisorList as $s)<option value="{{ $s->id }}" @selected($filters['supervisor_id'] === $s->id)>{{ $s->name }}</option>@endforeach</select></div>
             <div><label for="rm_id" class="field-label">RM</label><select id="rm_id" name="rm_id" class="field-control"><option value="">All</option>@foreach ($rmList as $r)<option value="{{ $r->id }}" @selected($filters['rm_id'] === $r->id)>{{ $r->name }}</option>@endforeach</select></div>
             <button class="btn btn-primary">Filter</button>
             <a href="{{ route('sales.dashboard') }}" class="btn btn-secondary">Clear</a>
@@ -88,20 +87,6 @@
             </ul>
         </section>
     </div>
-
-    @if ($supervisors->isNotEmpty() && ! $filters['rm_id'])
-        <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm overflow-x-auto">
-            <h2 class="font-medium text-ink">By supervisor <span class="text-sm font-normal text-ink-faint">· every supervisor reports to {{ \App\Models\User::headOfSales()?->name ?? 'the Head of Sales (not set yet)' }}</span></h2>
-            <table class="mt-3 w-full text-sm">
-                <thead class="text-left text-ink-faint"><tr><th class="py-1 font-medium">Supervisor</th><th class="py-1 font-medium text-right">RMs</th><th class="py-1 font-medium text-right">Open</th><th class="py-1 font-medium text-right">Stale</th><th class="py-1 font-medium text-right">Reports / expected</th><th class="py-1 font-medium text-right">Quality</th></tr></thead>
-                <tbody class="divide-y divide-border">
-                    @foreach ($supervisors as $s)
-                        <tr><td class="py-2"><a href="{{ $link(['supervisor_id' => $s['supervisor']->id, 'rm_id' => null]) }}" class="text-brand-700 hover:underline">{{ $s['supervisor']->name }}</a></td><td class="py-2 text-right tabular-nums">{{ $s['rms'] }}</td><td class="py-2 text-right tabular-nums">{{ $s['open'] }}</td><td class="py-2 text-right tabular-nums">{{ $s['stale'] }}</td><td class="py-2 text-right tabular-nums">{{ $s['reports'] }} / {{ $s['expected'] }}</td><td class="py-2 text-right tabular-nums">{{ $s['quality'] === null ? '—' : $s['quality'].'%' }}</td></tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </section>
-    @endif
 
     <section class="mb-6 bg-panel border border-border rounded-xl p-5 shadow-sm overflow-x-auto">
         <h2 class="font-medium text-ink">By RM</h2>

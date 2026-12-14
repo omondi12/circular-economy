@@ -31,7 +31,7 @@ class ExecutionService
 
     /**
      * Job orders a user sees: an Execution Manager their own and unassigned ones; the Head of Execution, the Head of
-     * Sales and admins every one; an RM or supervisor their own clients' (read only).
+     * Sales and admins every one; an RM their own clients' (read only).
      */
     public function visibleTo(User $user): Builder
     {
@@ -41,7 +41,6 @@ class ExecutionService
             $user->isAdmin() || $user->isHeadOfOperations() || $user->isExecutionAdmin() || $user->isOfficeAdmin() || $user->isFinanceOfficer() => $query,
             $user->seesAllSales() => $query->whereNotNull('opportunity_id'), // the job orders their sales produced, read only
             $user->isExecutionManager() => $query->where('execution_manager_id', $user->id)->whereNotNull('accepted_at'),
-            $user->isSupervisor() => $query->whereIn('rm_id', [$user->id, ...$user->rms()->pluck('id')->all()]),
             default => $query->where('rm_id', $user->id),
         };
     }
@@ -131,7 +130,7 @@ class ExecutionService
             AuditLog::record('job_order.rejected', $jobOrder, ['number' => $jobOrder->number, 'reason' => $reason]);
 
             if ($request = $jobOrder->salesRequest) {
-                $request->update(['status' => 'supervisor_approved', 'decided_at' => null]);
+                $request->update(['status' => 'with_head_of_sales', 'decided_at' => null]);
                 $request->steps()->create([
                     'level' => 'head_of_operations', 'action' => 'reject', 'user_id' => $actor->id,
                     'comment' => 'Job order '.$jobOrder->number.' rejected by the Head of Execution: '.$reason, 'version' => $request->version, 'created_at' => now(),

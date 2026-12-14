@@ -79,10 +79,8 @@ class ClientReportController extends Controller
     }
 
     /**
-     * Any admin-area user can view/log a report for any client (2026-09-08
-     * - the boss wants supervisors able to see every report, not just
-     * their own team's, since they're the ones transcribing what RMs
-     * report to them). Only editing an existing report stays restricted
+     * Any admin-area user can view/log a report for any client
+     * (2026-09-08). Only editing an existing report stays restricted
      * (see editReport/updateReport).
      */
     public function index(StateCorporation $client): View
@@ -112,11 +110,9 @@ class ClientReportController extends Controller
     }
 
     /**
-     * Editing a logged report: admins can edit any report; a supervisor
-     * can only edit one they personally logged themselves (2026-09-08) -
-     * they can now view and log a report against any client, but
-     * correcting an entry stays limited to whoever actually typed it in,
-     * not just anyone on the same or a different team.
+     * Editing a logged report: admins can edit any report; other staff
+     * only one they personally logged themselves (2026-09-08) -
+     * correcting an entry stays limited to whoever actually typed it in.
      */
     public function editReport(ClientReport $report): View
     {
@@ -253,7 +249,7 @@ class ClientReportController extends Controller
 
     /**
      * An RM self-correcting a report they logged themselves - distinct
-     * from editReport()/updateReport() above (admin/supervisor, no time
+     * from editReport()/updateReport() above (admin/staff, no time
      * limit): here the RM can only edit their own report, and only within
      * 24 hours of logging it (2026-10-09, per the boss - RMs previously
      * had no self-service correction at all). An admin can also reach
@@ -297,20 +293,12 @@ class ClientReportController extends Controller
     }
 
     /**
-     * This shared RM self-service surface (My Clients, log/edit a report)
-     * is now also reachable by a supervisor for a client assigned
-     * directly to them (2026-10-26, per the boss - "we had put
-     * supervisor to have clients, we need to enable them to log a
-     * report"). Every underlying query here was already role-agnostic
-     * (effectiveStateCorporations()/authorizeOwnClient() match by user
-     * id, not role), so the only thing that needed role-awareness is
-     * which route group's names to build - rm.* or supervisor.*, same
-     * controller actions either way. Defaults to 'rm' for an admin
-     * landing here too (unchanged "land here to help/test" allowance).
+     * The route group of this RM self-service surface (My Clients, log/edit a report): always rm.* now that the
+     * supervisors' own copy of it is gone (2026-12-14). An admin lands here too ("land here to help/test").
      */
     private function routePrefix(): string
     {
-        return Auth::user()->isSupervisor() ? 'supervisor' : 'rm';
+        return 'rm';
     }
 
     private function authorizeRmReportEdit(ClientReport $report): void
@@ -363,9 +351,7 @@ class ClientReportController extends Controller
     }
 
     /**
-     * The RM dropdown for logging a report - unrestricted (2026-09-08):
-     * since a supervisor can now log a report against any client, the RM
-     * they pick shouldn't be artificially limited to their own team.
+     * The RM dropdown for logging a report - every assignable RM (2026-09-08).
      */
     private function assignableRms()
     {

@@ -74,7 +74,7 @@
         <x-stat-tile
             label="LSO Execution" icon="stamp" tone="green"
             value="View"
-            hint="How much of each order has been collected, by supervisor and RM"
+            hint="How much of each order has been collected, by RM"
             :href="route('lso-execution.index')"
         />
         <x-stat-tile

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Hash;
 
 /**
  * Demo data for the sales and execution split (2026-11-30, Prompt v2 phase G): a Head of Sales, a Head of
- * Operations, 2 supervisors, 5 RMs and 3 Execution Managers (all on the demo domain), and demo clients at every sales
+ * Operations, 5 RMs and 3 Execution Managers (all on the demo domain), and demo clients at every sales
  * stage of both lots, with a job order waiting for approval and job orders in execution. For local and staging only:
  *
  *   php artisan db:seed --class=Database\\Seeders\\SalesExecutionDemoSeeder
@@ -36,8 +36,7 @@ class SalesExecutionDemoSeeder extends Seeder
 
         $user(User::ROLE_HEAD_OF_SALES, 'Demo Head of Sales');
         $headOfOps = $user(User::ROLE_HEAD_OF_OPERATIONS, 'Demo Head of Operations');
-        $supervisors = [$user(User::ROLE_SUPERVISOR, 'Demo Supervisor One'), $user(User::ROLE_SUPERVISOR, 'Demo Supervisor Two')];
-        $rms = collect(range(1, 5))->map(fn (int $i) => $user(User::ROLE_RM, 'Demo RM '.$i, ['supervisor_id' => $supervisors[$i % 2]->id]));
+        $rms = collect(range(1, 5))->map(fn (int $i) => $user(User::ROLE_RM, 'Demo RM '.$i));
         $managers = collect(range(1, 3))->map(fn (int $i) => $user(User::ROLE_EXECUTION_MANAGER, 'Demo Execution Manager '.$i));
 
         $i = 0;

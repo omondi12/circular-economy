@@ -132,8 +132,8 @@ class ExecutionController extends Controller
     }
 
     /**
-     * Ask to cancel the job order: its RM, its Execution Manager or the Head of Execution; the supervisor and the Head
-     * of Sales approve (2026-11-30, the boss).
+     * Ask to cancel the job order: its RM, its Execution Manager or the Head of Execution; the Head of Sales
+     * approves (2026-11-30, the boss).
      */
     public function requestCancellation(Request $request, JobOrder $jobOrder, ApprovalService $approvals): RedirectResponse
     {

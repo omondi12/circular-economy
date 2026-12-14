@@ -130,7 +130,7 @@ class LsoController extends Controller
 
     /**
      * Every LSO, Finance/Admin's consolidated view - reachable by admin,
-     * supervisor, office admin and operations (read-only for the latter,
+     * the Head of Sales, office admin and operations (read-only for the latter,
      * enforced by confirmPayment/rejectPayment living in a narrower route
      * group, not by this method).
      */
@@ -272,8 +272,7 @@ class LsoController extends Controller
      * Finance/Admin's confirmation queue for Lot 2 (Disposal) revenue -
      * the Lot 2 equivalent of adminIndex()/confirmPayment() above, kept
      * separate since a Lot 2 LsoLot has no parent Lso at all (see LsoLot's
-     * docblock). Scoped to the same visible-RM set as rmPerformance() so a
-     * supervisor only ever sees their own team's pending revenue.
+     * docblock). Scoped to the same visible-RM set as rmPerformance().
      */
     public function lsoLotsIndex(Request $request): View
     {

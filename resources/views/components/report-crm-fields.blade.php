@@ -132,7 +132,7 @@
                 @endforeach
             </select>
             <input type="text" id="blocker" name="blocker" value="{{ old('blocker') }}" placeholder="Blocker, if any" class="{{ $input }}">
-            <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="needs_help" value="1" @checked(old('needs_help'))> Needs supervisor help</label>
+            <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="needs_help" value="1" @checked(old('needs_help'))> Needs help from the Head of Sales</label>
         </div>
     </div>
 

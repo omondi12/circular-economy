@@ -32,21 +32,12 @@ use Illuminate\Validation\Rules\Password;
 class AdminController extends Controller
 {
     /**
-     * A supervisor only ever sees figures about their own team here - their
-     * own RM headcount, their own team's assigned clients, their own
-     * team's reports, and a Recent Activity feed scoped the same way as
-     * the Audit Log (see AuditLog::scopeVisibleTo). Org-wide peer data
-     * (other supervisors, the total RM headcount) isn't "theirs" so it's
-     * left off entirely rather than shown as a bare number (2026-09-07 -
-     * a supervisor account was seeing every figure exactly like an admin,
-     * which this closes). Admins are unrestricted.
+     * The admin dashboard: every figure across the organisation.
      */
     public function dashboard(ExecutionDashboard $execution, FinanceSummary $finance, OpportunityService $opportunities, ExecutionService $jobOrders): View
     {
         $viewer = auth()->user();
-        $isSupervisor = $viewer->isSupervisor();
         $isExecutionManager = $viewer->isManagementStaff();
-        $rmIds = $isSupervisor ? $viewer->rms()->pluck('id') : null;
 
         // LSO financial summary for the dashboard's KPI tiles - the exact
         // same safe, no-join pattern as LsoController::adminIndex() (sum
@@ -64,7 +55,6 @@ class AdminController extends Controller
         // for count), never a new formula. Empty on purpose when nothing
         // is active, rather than a misleading 0%.
         $activeTargets = RmTarget::query()
-            ->when($isSupervisor, fn ($q) => $q->whereIn('user_id', $rmIds))
             ->whereDate('period_start', '<=', now())
             ->whereDate('period_end', '>=', now())
             ->get();
@@ -76,49 +66,28 @@ class AdminController extends Controller
         // ministry-wide assignment.
         $ministryTotal = GovernmentEntity::ministries()->count();
         $ministriesWithRm = GovernmentEntity::ministries()
-            ->where(function ($q) use ($isSupervisor, $rmIds) {
-                if ($isSupervisor) {
-                    $q->whereIn('assigned_rm_id', $rmIds)
-                        ->orWhereHas('children', fn ($q2) => $q2->whereIn('assigned_rm_id', $rmIds));
-                } else {
-                    $q->whereNotNull('assigned_rm_id')
-                        ->orWhereHas('children', fn ($q2) => $q2->whereNotNull('assigned_rm_id'));
-                }
-            })
+            ->where(fn ($q) => $q->whereNotNull('assigned_rm_id')
+                ->orWhereHas('children', fn ($q2) => $q2->whereNotNull('assigned_rm_id')))
             ->count();
 
         return view('admin.dashboard', [
             // The Head of Execution' approval queue and figures, first thing on their landing page (2026-12-07)
             'approvals' => $jobOrders->canAssign($viewer) ? $jobOrders->approvalSummary() : null,
-            'isSupervisor' => $isSupervisor,
-            // Operations gets the same dashboard as Admin/Supervisor
-            // (unrestricted, non-supervisor figures below), except it must
+            // Operations gets the same dashboard as Admin, except it must
             // hide the Nawiri Treasury tile (no route access there) and
             // point the Requisitions tile at its own request form instead
-            // of the approval page it can't reach (2026-09-28) - same as
-            // Supervisor's requisitions tile already does.
+            // of the approval page it can't reach (2026-09-28).
             'isExecutionManager' => $isExecutionManager,
-            'userCount' => $isSupervisor
-                ? User::where('supervisor_id', $viewer->id)->where('is_active', true)->count()
-                : User::where('role', User::ROLE_RM)->where('is_active', true)->count(),
-            'supervisorCount' => User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->count(),
-            'assignedClientCount' => $isSupervisor
-                ? StateCorporation::assignedToRm($rmIds->all())->count() + GovernmentEntity::whereIn('assigned_rm_id', $rmIds->all())->count()
-                : StateCorporation::effectivelyAssigned()->count() + GovernmentEntity::whereNotNull('assigned_rm_id')->count(),
+            'userCount' => User::where('role', User::ROLE_RM)->where('is_active', true)->count(),
+            'assignedClientCount' => StateCorporation::effectivelyAssigned()->count() + GovernmentEntity::whereNotNull('assigned_rm_id')->count(),
             'unassignedClientCount' => StateCorporation::effectivelyUnassigned()->count() + GovernmentEntity::whereNull('assigned_rm_id')->count(),
             'submissionCount' => Collection::count(),
-            // Reports are no longer team-scoped (2026-09-08 - any
-            // supervisor can view/log a report for any client) - "My
-            // Client Reports" now means what they've personally logged.
-            'reportCount' => $isSupervisor
-                ? ClientReport::where('created_by', $viewer->id)->count()
-                : ClientReport::count(),
+            'reportCount' => ClientReport::count(),
             // Admins/Office Admins see every pending requisition (theirs to
-            // approve); a Supervisor or Operations account sees their own
-            // pending requests instead, since neither approves for
-            // themselves here - the tile links to a different page for
+            // approve); an Operations account sees their own pending
+            // requests instead - the tile links to a different page for
             // each (see admin/dashboard.blade.php).
-            'requisitionPendingCount' => ($isSupervisor || $isExecutionManager)
+            'requisitionPendingCount' => $isExecutionManager
                 ? Requisition::where('requester_id', $viewer->id)->where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count()
                 : Requisition::where(fn ($q) => $q->where('transport_status', Requisition::STATUS_PENDING)->orWhere('airtime_status', Requisition::STATUS_PENDING))->count(),
             // Sales, execution and finance pipelines (2026-12-02, the boss): the same figures as the sales pipeline,
@@ -147,19 +116,15 @@ class AdminController extends Controller
     }
 
     /**
-     * Team Accounts: an admin sees every RM and Supervisor (with who each
-     * RM reports to); a supervisor sees only their own RMs - "they can
-     * only see the ones that are theirs" (2026-09-06).
+     * Team Accounts: an admin (and the operations roles) see every account; the Head of Sales every RM, and only RMs.
      */
     public function users(): View
     {
         $viewer = auth()->user();
 
         $users = match (true) {
-            $viewer->isSupervisor() => User::visibleRmsFor($viewer)->orderBy('name')->get(),
-            // An acting supervisor (2026-12-07) manages every RM, and only RMs
-            $viewer->isActingSupervisor() => User::where('role', User::ROLE_RM)->with('supervisor')->orderBy('name')->get(),
-            default => User::whereIn('role', User::ASSIGNABLE_ROLES)->with('supervisor')->orderBy('role')->orderBy('name')->get(),
+            $viewer->isHeadOfSales() => User::where('role', User::ROLE_RM)->orderBy('name')->get(),
+            default => User::whereIn('role', User::ASSIGNABLE_ROLES)->orderBy('role')->orderBy('name')->get(),
         };
 
         return view('admin.users', ['users' => $users]);
@@ -167,19 +132,12 @@ class AdminController extends Controller
 
     public function createUser(): View
     {
-        return view('admin.create-user', [
-            'supervisors' => auth()->user()->isAdmin()
-                ? User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get()
-                : collect(),
-        ]);
+        return view('admin.create-user');
     }
 
     /**
-     * A supervisor creating an account can only ever create their own RM
-     * (role and supervisor are forced, not taken from the request); an
-     * admin can create either an RM (optionally assigning it straight to a
-     * supervisor) or a Supervisor. This is the one function that lets a
-     * supervisor build their own team (2026-09-06).
+     * An admin creates an account with any role but Admin; anyone else who reaches Team Accounts creates RMs only
+     * (the role is forced, not taken from the request).
      */
     public function storeUser(Request $request): RedirectResponse
     {
@@ -197,19 +155,12 @@ class AdminController extends Controller
 
         if ($viewer->isAdmin()) {
             $rules['role'] = ['required', Rule::in(User::ASSIGNABLE_ROLES)];
-            $rules['supervisor_id'] = ['nullable', 'integer', 'exists:users,id'];
         }
 
         $data = $request->validate($rules);
 
-        if ($viewer->isSupervisor()) {
+        if (! $viewer->isAdmin()) {
             $data['role'] = User::ROLE_RM;
-            $data['supervisor_id'] = $viewer->id;
-        } elseif ($viewer->isActingSupervisor()) {
-            $data['role'] = User::ROLE_RM; // an acting supervisor adds RMs only, to no supervisor's team
-            $data['supervisor_id'] = null;
-        } elseif (($data['role'] ?? null) !== User::ROLE_RM) {
-            $data['supervisor_id'] = null;
         }
 
         $user = User::create([...$data, 'is_active' => true]);
@@ -218,7 +169,6 @@ class AdminController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role,
-            'supervisor' => $user->supervisor?->name,
         ]);
 
         $roleLabel = $user->roleLabel();
@@ -229,7 +179,7 @@ class AdminController extends Controller
     public function toggleUser(User $user): RedirectResponse
     {
         $viewer = auth()->user();
-        abort_unless($viewer->isAdmin() || $viewer->supervisesRm($user), 403);
+        abort_unless($viewer->isAdmin() || $viewer->managesRm($user), 403);
 
         $user->update(['is_active' => ! $user->is_active]);
 
@@ -240,8 +190,7 @@ class AdminController extends Controller
 
     /**
      * Admin-only, permanent. Every foreign key that can point at a user
-     * (assigned_rm_id on clients/ministries, supervisor_id on their RMs,
-     * rm_id/created_by on client reports, user_id on collections,
+     * (assigned_rm_id on clients/ministries, rm_id/created_by on client reports, user_id on collections,
      * approved_by on requisitions) is nullOnDelete at the DB level, so
      * deleting the account frees all of it automatically - the one
      * exception is requisitions.requester_id, which cascades: any
@@ -271,31 +220,22 @@ class AdminController extends Controller
 
     /**
      * Edit an existing account - the one function the boss asked for to
-     * switch an existing account's role (e.g. an RM promoted to
-     * Supervisor) without recreating it. Admins can edit anyone's role,
-     * supervisor and details; a supervisor can edit their own RM's name/
-     * email/password only - role and team assignment stay admin-only,
-     * same boundary as everywhere else (2026-09-06).
+     * switch an existing account's role without recreating it. Admins can
+     * edit anyone's role and details; the Head of Sales an RM's name/
+     * email/password only - the role stays admin-only (2026-09-06).
      */
     public function editUser(User $user): View
     {
         $viewer = auth()->user();
-        $isOwnRm = $viewer->supervisesRm($user);
-        abort_unless($viewer->isAdmin() || $isOwnRm, 403);
+        abort_unless($viewer->isAdmin() || $viewer->managesRm($user), 403);
 
-        return view('admin.edit-user', [
-            'editedUser' => $user,
-            'supervisors' => $viewer->isAdmin()
-                ? User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get()
-                : collect(),
-        ]);
+        return view('admin.edit-user', ['editedUser' => $user]);
     }
 
     public function updateUser(Request $request, User $user): RedirectResponse
     {
         $viewer = auth()->user();
-        $isOwnRm = $viewer->supervisesRm($user);
-        abort_unless($viewer->isAdmin() || $isOwnRm, 403);
+        abort_unless($viewer->isAdmin() || $viewer->managesRm($user), 403);
         $request->merge([
             'phone_number' => PhoneNumber::normalizeKenyan($request->input('phone_number')),
         ]);
@@ -309,22 +249,12 @@ class AdminController extends Controller
 
         if ($viewer->isAdmin()) {
             $rules['role'] = ['required', Rule::in(User::ASSIGNABLE_ROLES)];
-            $rules['supervisor_id'] = ['nullable', 'integer', 'exists:users,id'];
         }
 
         $data = $request->validate($rules);
 
         if (empty($data['password'])) {
             unset($data['password']);
-        }
-
-        if ($viewer->isAdmin() && ($data['role'] ?? null) !== User::ROLE_RM) {
-            // Only an RM reports to a supervisor.
-            $data['supervisor_id'] = null;
-        }
-        if ($viewer->isAdmin()) {
-            // Acting supervisor for every RM (2026-12-07): any account but a supervisor or an RM
-            $data['acting_supervisor'] = $request->boolean('acting_supervisor') && ! in_array($data['role'], [User::ROLE_SUPERVISOR, User::ROLE_RM, User::ROLE_FINANCE_OFFICER], true);
         }
 
         $previousRole = $user->role;
@@ -337,18 +267,11 @@ class AdminController extends Controller
             GovernmentEntity::where('assigned_rm_id', $user->id)->update(['assigned_rm_id' => null]);
         }
 
-        // Switched away from Supervisor - their RMs need reassigning, not
-        // left silently reporting to an account that's no longer one.
-        if ($previousRole === User::ROLE_SUPERVISOR && $user->role !== User::ROLE_SUPERVISOR) {
-            User::where('supervisor_id', $user->id)->update(['supervisor_id' => null]);
-        }
-
         AuditLog::record('user.updated', $user, [
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role,
             'previous_role' => $previousRole,
-            'supervisor' => $user->supervisor?->name,
         ]);
 
         return redirect()->route('admin.users')->with('status', "{$user->name} updated.");
@@ -421,32 +344,14 @@ class AdminController extends Controller
      * Manual RM assignment for both portfolios that carry an
      * `assigned_rm_id` - ministries (previously only settable via the
      * ministries:distribute CLI script) and clients (previously not
-     * settable at all), plus (admin-only) which supervisor each RM
-     * reports to. A supervisor only ever sees/assigns their own team's
-     * ministries and clients - "they can only see the ones that are
-     * theirs" (2026-09-06); the Supervisors tab is admin-only since it
-     * moves RMs between teams.
+     * settable at all), plus state departments and institutions.
      */
     public function assignRms(Request $request): View
     {
         $viewer = auth()->user();
 
-        $validViews = $viewer->isAdmin() || $viewer->canAllocateRms()
-            ? ['ministries', 'state-departments', 'institutions', 'clients', 'supervisors']
-            : ['ministries', 'state-departments', 'institutions', 'clients'];
         $view = $request->string('view')->toString();
-        $view = in_array($view, $validViews, true) ? $view : 'ministries';
-
-        if ($view === 'supervisors') {
-            $allRms = User::where('role', User::ROLE_RM)->with('supervisor')->orderBy('name')->get();
-            $supervisors = User::where('role', User::ROLE_SUPERVISOR)->orderBy('name')->get();
-
-            return view('admin.assign-rms', [
-                'view' => $view,
-                'allRms' => $allRms,
-                'supervisors' => $supervisors,
-            ]);
-        }
+        $view = in_array($view, ['ministries', 'state-departments', 'institutions', 'clients'], true) ? $view : 'ministries';
 
         $rms = User::visibleRmsFor($viewer)->orderBy('name')->get();
 
@@ -455,11 +360,10 @@ class AdminController extends Controller
             $status = $request->string('status')->toString();
             $status = in_array($status, ['assigned', 'unassigned'], true) ? $status : null;
 
-            // No pagination here (2026-09-19) - RMs/supervisors were
-            // reporting clients "missing" that were really just sitting
-            // beyond page 1 (each supervisor's team runs 150-200+ rows).
-            // The full team fits comfortably in one page; search still
-            // narrows it down when useful.
+            // No pagination here (2026-09-19) - clients were reported
+            // "missing" that were really just sitting beyond page 1. The
+            // full list fits comfortably in one page; search still narrows
+            // it down when useful.
             $clients = StateCorporation::query()
                 ->visibleTo($viewer)
                 ->with(['assignedRm', 'ministry.parent.assignedRm', 'ministry.assignedRm'])
@@ -472,17 +376,6 @@ class AdminController extends Controller
             return view('admin.assign-rms', [
                 'view' => $view,
                 'rms' => $rms,
-                // A client can now be assigned directly to a supervisor,
-                // not just an RM (2026-10-23, emergency request) - for
-                // cases where a supervisor personally manages a client
-                // rather than delegating it through their RM team.
-                // Unscoped to the viewer (every active supervisor is
-                // listed), matching how the standalone Supervisors tab
-                // already lists them.
-                'assignableSupervisors' => User::where('role', User::ROLE_SUPERVISOR)
-                    ->where('is_active', true)
-                    ->orderBy('name')
-                    ->get(),
                 'clients' => $clients,
                 'search' => $search,
                 'status' => $status,
@@ -509,7 +402,6 @@ class AdminController extends Controller
                     ->orderBy('name')->get(),
                 'search' => $search,
                 'status' => $status,
-                'assignableSupervisors' => User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->orderBy('name')->get(),
             ]);
         }
 
@@ -524,13 +416,6 @@ class AdminController extends Controller
                 'view' => $view,
                 'rms' => $rms,
                 'stateDepartments' => $stateDepartments,
-                // Same direct-to-supervisor option as the Clients tab
-                // (2026-10-26) - a supervisor's own department, not just
-                // a one-off client.
-                'assignableSupervisors' => User::where('role', User::ROLE_SUPERVISOR)
-                    ->where('is_active', true)
-                    ->orderBy('name')
-                    ->get(),
             ]);
         }
 
@@ -591,11 +476,6 @@ class AdminController extends Controller
      * StateCorporation::effectiveAssignedRm(); nothing is written onto
      * the client rows themselves, so a later reassignment here instantly
      * moves them all again with nothing to fall out of sync.
-     *
-     * Also accepts a supervisor as the department's direct assignee
-     * (2026-10-26, same reasoning as assignClientRm()) - a supervisor can
-     * now own a whole state department's portfolio personally, not just
-     * a one-off client.
      */
     public function assignStateDepartmentRm(Request $request, GovernmentEntity $stateDepartment): RedirectResponse
     {
@@ -612,7 +492,6 @@ class AdminController extends Controller
         $requestedId = $data['assigned_rm_id'] ?? null;
         $newRm = $requestedId
             ? User::visibleRmsFor($viewer)->find($requestedId)
-                ?? User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->find($requestedId)
             : null;
         abort_if($requestedId && ! $newRm, 403);
 
@@ -639,7 +518,7 @@ class AdminController extends Controller
     }
 
     /**
-     * Assigns one institution (a government body under a state department) to an RM or a supervisor (2026-12-02):
+     * Assigns one institution (a government body under a state department) to an RM (2026-12-02):
      * institutions are accounts of their own, and until now had no way to get an RM.
      */
     public function assignInstitutionRm(Request $request, GovernmentEntity $institution): RedirectResponse
@@ -653,7 +532,6 @@ class AdminController extends Controller
         $requestedId = $data['assigned_rm_id'] ?? null;
         $newRm = $requestedId
             ? User::visibleRmsFor($viewer)->find($requestedId)
-                ?? User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->find($requestedId)
             : null;
         abort_if($requestedId && ! $newRm, 403);
 
@@ -709,8 +587,8 @@ class AdminController extends Controller
      * the 900+ existing rows all came from a one-off data import (see
      * ImportStateCorporations), never from the app itself. Admin-only,
      * same tier as updateClientCeo()/distributeClients() - this mutates
-     * the shared master register, not just "who covers this client" (which
-     * supervisors already do via assignClientRm()).
+     * the shared master register, not just "who covers this client" (see
+     * assignClientRm()).
      */
     public function storeClient(Request $request): RedirectResponse
     {
@@ -808,16 +686,6 @@ class AdminController extends Controller
      * (state corporations, counties, polytechnics, etc.) - the boss
      * specifically asked for clients to be assignable "directly" here,
      * distinct from the ministries' bulk auto-distribute below.
-     *
-     * Also accepts a supervisor as the direct assignee (2026-10-23,
-     * emergency request) - for a client a supervisor personally manages
-     * rather than delegating to their RM team. Tries the existing
-     * viewer-scoped RM lookup first; a supervisor id is checked second,
-     * unscoped to the viewer (same as how the Supervisors tab already
-     * lists every active supervisor without team-restricting them).
-     * assigned_rm_id's own meaning doesn't change - it's still just "who
-     * is directly assigned to this client," which effectiveAssignedRm()
-     * already resolves regardless of the assignee's role.
      */
     public function assignClientRm(Request $request, StateCorporation $stateCorporation): RedirectResponse
     {
@@ -832,7 +700,6 @@ class AdminController extends Controller
         $requestedId = $data['assigned_rm_id'] ?? null;
         $newRm = $requestedId
             ? User::visibleRmsFor($viewer)->find($requestedId)
-                ?? User::where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->find($requestedId)
             : null;
         abort_if($requestedId && ! $newRm, 403);
 
@@ -878,8 +745,7 @@ class AdminController extends Controller
      * Brings clients:rebalance into the admin UI - the Clients tab's own
      * "Distribute Automatically", matching the Ministries tab (2026-09-07,
      * the boss asked for this to be visible there too). Admin-only, same
-     * as the ministries version: it recomputes across every RM system-wide,
-     * crossing supervisor team boundaries, not just one supervisor's team.
+     * as the ministries version: it recomputes across every RM system-wide.
      */
     public function distributeClients(): RedirectResponse
     {
@@ -900,42 +766,7 @@ class AdminController extends Controller
     }
 
     /**
-     * Admin-only: moves an RM to a different supervisor's team (or back to
-     * unassigned). This is the function the boss asked for to sort out the
-     * RMs that already existed before supervisors did (2026-09-06).
-     */
-    public function assignRmSupervisor(Request $request, User $user): RedirectResponse
-    {
-        // Admins, and whoever allocates RMs (2026-11-03: the operator puts RMs in the supervisors' teams)
-        abort_unless(auth()->user()->isAdmin() || auth()->user()->canAllocateRms(), 403);
-        abort_unless($user->isRm(), 404);
-
-        $data = $request->validate([
-            'supervisor_id' => ['nullable', 'integer', 'exists:users,id'],
-        ]);
-
-        $newSupervisor = $data['supervisor_id'] ? User::where('role', User::ROLE_SUPERVISOR)->find($data['supervisor_id']) : null;
-        abort_if($data['supervisor_id'] && ! $newSupervisor, 422);
-
-        $previousSupervisor = $user->supervisor?->name;
-
-        $user->update(['supervisor_id' => $newSupervisor?->id]);
-
-        AuditLog::record('user.supervisor_assigned', $user, [
-            'rm' => $user->name,
-            'previous_supervisor' => $previousSupervisor,
-            'new_supervisor' => $newSupervisor?->name,
-        ]);
-
-        return back()->with('status', $newSupervisor
-            ? "{$user->name} now reports to {$newSupervisor->name}."
-            : "{$user->name} is now unassigned to a supervisor.");
-    }
-
-    /**
-     * Scoped the same way as the dashboard's Recent Activity - a
-     * supervisor only sees entries about their own team, never other
-     * supervisors' (2026-09-07).
+     * The audit log, filtered by action and by who did it.
      */
     public function auditLog(Request $request): View
     {
@@ -954,9 +785,7 @@ class AdminController extends Controller
             ->paginate(30)
             ->withQueryString();
 
-        $who = $viewer->isSupervisor()
-            ? User::where('supervisor_id', $viewer->id)->orWhere('id', $viewer->id)
-            : User::whereIn('role', [...User::ASSIGNABLE_ROLES, User::ROLE_ADMIN]);
+        $who = User::whereIn('role', [...User::ASSIGNABLE_ROLES, User::ROLE_ADMIN]);
 
         return view('admin.audit-log', [
             'entries' => $entries,

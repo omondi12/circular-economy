@@ -52,7 +52,7 @@ class ChairmanCommentsTest extends TestCase
     public function test_nobody_else_writes_them(): void
     {
         $grace = $this->make(User::ROLE_RM, 'Grace Wambui');
-        foreach ([User::ROLE_SUPERVISOR, User::ROLE_EXECUTION_MANAGER, User::ROLE_OFFICE_ADMIN, User::ROLE_RM] as $role) {
+        foreach ([User::ROLE_SALES_ADMIN, User::ROLE_EXECUTION_MANAGER, User::ROLE_OFFICE_ADMIN, User::ROLE_RM] as $role) {
             $user = $this->make($role, 'Someone '.$role);
             $this->actingAs($user)->get(route('admin.chairman-comments.index'))->assertForbidden();
             $this->actingAs($user)->post(route('admin.chairman-comments.store'), ['rm_id' => $grace->id, 'body' => 'Hello'])->assertForbidden();

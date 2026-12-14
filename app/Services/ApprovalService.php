@@ -20,20 +20,19 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * One approval chain for job orders, account closings and delete requests (2026-11-30, Prompt v2 section 7):
- * the RM submits, the RM's supervisor approves, returns or rejects, then the Head of Sales decides. An admin can act
- * at every level. When approved: a job order goes to execution and the opportunity is Won; a closing sets the
+ * the RM submits and the Head of Sales approves, returns or rejects. An admin can act at every level. When approved: a job order goes to execution and the opportunity is Won; a closing sets the
  * outcome; a delete archives the client. Every step is stored and audited.
  *
  * Job orders (2026-12-07, the boss): the Sales Admin fills every job order (an RM asks them for one, JobOrderAsk) and
  * it goes straight to the Head of Sales; if returned, it comes back to the Sales Admin. The job order counts for the
  * client's RM (sales_requests.rm_id). For a Lot 1 job order the Sales Admin also uploads the LSO, and WIC records it
- * when the Head of Sales approves. A job order an RM sent before this still passes the Sales Admin to be checked. A
- * deactivated supervisor is skipped (supervisors were all deactivated that day, until the boss decides their part).
+ * when the Head of Sales approves. A job order an RM sent before this still passes the Sales Admin to be checked.
+ * Supervisors were removed (2026-12-14): there is no step between the RM and the Head of Sales.
  */
 class ApprovalService
 {
     /**
-     * Submit a request. An RM with no supervisor goes straight to the Head of Sales.
+     * Submit a request: a job order goes to the Sales Admin, everything else to the Head of Sales.
      *
      * @param  array<string, mixed>  $data
      *
@@ -77,15 +76,16 @@ class ApprovalService
     }
 
     /**
-     * Where a request starts: with the RM's supervisor if they have an active one, else the next level.
+     * Where a request starts: a job order the Sales Admin (or an admin) filled goes straight to the Head of Sales; one
+     * an RM sent goes to the Sales Admin first; everything else to the Head of Sales.
      */
     private function firstLevel(string $type, User $rm): string
     {
         if ($this->fillsForTheRm($type, $rm)) {
-            return 'supervisor_approved'; // filled in by the Sales Admin (or an admin): straight to the Head of Sales
+            return 'with_head_of_sales';
         }
 
-        return $rm->supervisor_id && $rm->supervisor?->is_active ? 'submitted' : $this->afterSupervisor($type);
+        return $type === 'job_order' ? 'with_sales_admin' : 'with_head_of_sales';
     }
 
     /**
@@ -96,26 +96,13 @@ class ApprovalService
         return $type === 'job_order' && ($user->isSalesAdmin() || $user->isAdmin());
     }
 
-    /**
-     * After the supervisor: a job order goes to the Sales Admin, everything else to the Head of Sales.
-     */
-    private function afterSupervisor(string $type): string
-    {
-        return $type === 'job_order' ? 'with_sales_admin' : 'supervisor_approved';
-    }
-
     private function submitNote(SalesRequest $request, User $rm, ?string $comments): ?string
     {
-        if ($request->status === 'submitted') {
-            return $comments;
-        }
         if ($this->fillsForTheRm($request->type, $rm)) {
             return trim('Filled in by '.$rm->name.' for '.($request->rm?->name ?? 'the client\'s RM').': sent to the Head of Sales. '.($comments ?? ''));
         }
-        $to = $request->status === 'with_sales_admin' ? 'the Sales Admin' : 'the Head of Sales';
-        $why = $rm->supervisor_id ? 'Supervisor not active' : 'No supervisor';
 
-        return trim($why.': sent straight to '.$to.'. '.($comments ?? ''));
+        return $comments;
     }
 
     /**
@@ -140,14 +127,13 @@ class ApprovalService
     }
 
     /**
-     * Decides at this level in their own right: the submitter's supervisor, then the Head of Sales; admins at both.
+     * Decides at this level in their own right: the Sales Admin (job orders), then the Head of Sales; admins at both.
      */
     private function entitled(User $user, SalesRequest $request): bool
     {
         return match ($request->status) {
-            'submitted' => $user->isAdmin() || ($request->submitter && $user->supervisesRm($request->submitter)),
             'with_sales_admin' => $user->isAdmin() || $user->isSalesAdmin(),
-            'supervisor_approved' => $user->isAdmin() || $user->isHeadOfSales(),
+            'with_head_of_sales' => $user->isAdmin() || $user->isHeadOfSales(),
             default => false,
         };
     }
@@ -162,7 +148,7 @@ class ApprovalService
     }
 
     /**
-     * Requests this user can see: their own, their team's (supervisor), every one (Head of Sales, Sales Admin, admin).
+     * Requests this user can see: their own, or every one (Head of Sales, Sales Admin, admin).
      */
     public function visibleTo(User $user): Builder
     {
@@ -170,7 +156,6 @@ class ApprovalService
 
         return match (true) {
             $user->seesAllSales() => $query,
-            $user->isSupervisor() => $query->where(fn ($q) => $q->whereIn('submitted_by', $team = [$user->id, ...$user->rms()->pluck('id')->all()])->orWhereIn('rm_id', $team)),
             // Their own, and the job orders the Sales Admin filled for their clients
             default => $query->where(fn ($q) => $q->where('submitted_by', $user->id)->orWhere('rm_id', $user->id)),
         };
@@ -178,7 +163,7 @@ class ApprovalService
 
     /**
      * Approve, return or reject at the current level. Returning or rejecting needs a comment. The Sales Admin passes
-     * a job order on or returns it; rejecting is for the supervisor and the Head of Sales.
+     * a job order on or returns it; rejecting is for the Head of Sales.
      *
      * @throws ValidationException
      */
@@ -198,19 +183,14 @@ class ApprovalService
         }
 
         DB::transaction(function () use ($request, $user, $action, $comment) {
-            $level = match ($request->status) {
-                'submitted' => 'supervisor',
-                'with_sales_admin' => 'sales_admin',
-                default => 'head_of_sales',
-            };
+            $level = $request->status === 'with_sales_admin' ? 'sales_admin' : 'head_of_sales';
             $for = $this->entitled($user, $request) ? null : $this->standingInFor($user, $request);
             $this->step($request, $level, $action, $user, ($for ? 'Standing in for '.$for->name.'. ' : '').$comment);
 
             $request->status = match (true) {
                 $action === 'return' => 'returned',
                 $action === 'reject' => 'rejected',
-                $level === 'supervisor' => $this->afterSupervisor($request->type),
-                $level === 'sales_admin' => 'supervisor_approved',
+                $level === 'sales_admin' => 'with_head_of_sales',
                 default => 'approved',
             };
             if (in_array($request->status, ['rejected', 'approved'], true)) {

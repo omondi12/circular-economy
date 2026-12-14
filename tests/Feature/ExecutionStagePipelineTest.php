@@ -11,15 +11,13 @@ use Tests\TestCase;
 
 /**
  * The stage pipeline (2026-11-29) moved off the execution page to the sales dashboard (2026-11-30): every client's
- * opportunity per lot and stage, mapped from its reports, with drill-down by supervisor and RM.
+ * opportunity per lot and stage, mapped from its reports, with drill-down by RM.
  */
 class ExecutionStagePipelineTest extends TestCase
 {
     use RefreshDatabase;
 
-    private User $allan;
-
-    private User $kadir;
+    private User $zamar;
 
     protected function setUp(): void
     {
@@ -27,10 +25,8 @@ class ExecutionStagePipelineTest extends TestCase
         $this->travelTo('2026-11-29 10:00');
         config(['services.public_dashboard.key' => 'boss-key']);
 
-        $this->allan = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Allan Sifuna', 'phone_number' => '254700000801']);
-        $this->kadir = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Kadir Miriam', 'phone_number' => '254700000802']);
-        $grace = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Grace Wambui', 'phone_number' => '254700000803', 'supervisor_id' => $this->allan->id]);
-        $zamar = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Zamar Muthoni', 'phone_number' => '254700000804', 'supervisor_id' => $this->kadir->id]);
+        $grace = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Grace Wambui', 'phone_number' => '254700000803']);
+        $zamar = $this->zamar = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Zamar Muthoni', 'phone_number' => '254700000804']);
 
         $client = fn (string $name, User $rm) => StateCorporation::create(['name' => $name, 'classification' => 'State Corporation', 'phase' => StateCorporation::PHASE_TWO, 'assigned_rm_id' => $rm->id]);
         $report = fn (StateCorporation $c, User $rm, string $on, ?int $lot, ?string $stage, string $sub, array $extra = []) => ClientReport::create([
@@ -53,7 +49,7 @@ class ExecutionStagePipelineTest extends TestCase
         $this->get('/lso-execution?key=boss-key')->assertOk()->assertDontSee('Stage pipeline')->assertDontSee('Certificate of sale issued');
 
         $response = $this->get('/sales-dashboard?key=boss-key')->assertOk()
-            ->assertSee('Sales dashboard')->assertSee('Pipeline by lot and stage')->assertSee('Allan Sifuna')->assertSee('Kadir Miriam');
+            ->assertSee('Sales dashboard')->assertSee('Pipeline by lot and stage')->assertSee('Grace Wambui')->assertSee('Zamar Muthoni');
 
         $pipeline = $response->viewData('pipeline');
         // Kenya Power reported at auction and KenGen's "Contract awarded" (Lot 1); Kenya Ports Authority at collection (Lot 2)
@@ -64,14 +60,14 @@ class ExecutionStagePipelineTest extends TestCase
         $this->assertSame(1, $response->viewData('waiting')['waiting_client']);
     }
 
-    public function test_the_supervisor_and_lot_filters_narrow_the_pipeline(): void
+    public function test_the_rm_and_lot_filters_narrow_the_pipeline(): void
     {
         app(PipelineBackfill::class)->run();
 
         $all = $this->get('/sales-dashboard?key=boss-key')->assertOk()->viewData('headline')['open'];
-        $kadir = $this->get('/sales-dashboard?supervisor_id='.$this->kadir->id)->assertOk()->viewData('headline')['open'];
-        $this->assertLessThan($all, $kadir);
-        $this->assertGreaterThan(0, $kadir);
+        $zamar = $this->get('/sales-dashboard?rm_id='.$this->zamar->id)->assertOk()->viewData('headline')['open'];
+        $this->assertLessThan($all, $zamar);
+        $this->assertGreaterThan(0, $zamar);
 
         $lot1 = $this->get('/sales-dashboard?lot=1')->assertOk()->viewData('pipeline');
         $this->assertSame([1], $lot1->keys()->all());

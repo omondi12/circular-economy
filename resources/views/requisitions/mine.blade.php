@@ -2,7 +2,7 @@
 
         <x-page-header
             title="My Requisitions"
-            subtitle="Daily transport and airtime requests. Admins, supervisors and office admins handle approvals; office admins handle payments."
+            subtitle="Daily transport and airtime requests. Admins, the Head of Sales and office admins handle approvals; office admins handle payments."
         >
             <x-slot:actions>
                 <button

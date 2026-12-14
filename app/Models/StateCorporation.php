@@ -101,8 +101,7 @@ class StateCorporation extends Model
      * override) - see ClientReportController::authorizeOwnClient() and
      * the 403s this caused for real RMs in production.
      *
-     * @param  int|array<int>  $rmIds  One RM id, or several (e.g. a
-     *                                 supervisor's whole team) - matches
+     * @param  int|array<int>  $rmIds  One RM id, or several - matches
      *                                 a client covered by any of them.
      */
     public function scopeAssignedToRm($query, int|array $rmIds)
@@ -294,43 +293,12 @@ class StateCorporation extends Model
     }
 
     /**
-     * Restricts to clients a supervisor can manage: assigned to one of
-     * their own RMs, or still unassigned (so they can pick it up for their
-     * team). Admins are unrestricted. Used only in the admin area - the
-     * public Clients page stays a full, unscoped register.
+     * Every staff user sees every record here: the supervisors' team scoping went with the supervisors (2026-12-14).
+     * Kept so every caller still reads the same.
      */
     public function scopeVisibleTo($query, User $viewer)
     {
-        if (! $viewer->isSupervisor()) {
-            return $query;
-        }
-
-        $allowedRmIds = $viewer->rms()->pluck('id')->merge(User::orphanedRms()->pluck('id'))->all();
-
-        // Effective visibility now depends on the state department too
-        // (2026-09-28) - precompute which departments/institutions
-        // resolve to an allowed RM (or none yet), so a client with no
-        // manual override still shows up correctly for this supervisor.
-        $allowedDepartmentIds = GovernmentEntity::where('level', GovernmentEntity::LEVEL_STATE_DEPARTMENT)
-            ->get(['id', 'assigned_rm_id'])
-            ->filter(fn (GovernmentEntity $d) => $d->assigned_rm_id === null || in_array($d->assigned_rm_id, $allowedRmIds, true))
-            ->pluck('id');
-
-        $allowedEntityIds = $allowedDepartmentIds->merge(
-            GovernmentEntity::where('level', GovernmentEntity::LEVEL_INSTITUTION)
-                ->whereIn('parent_id', $allowedDepartmentIds)
-                ->pluck('id')
-        );
-
-        return $query->where(function ($q) use ($allowedRmIds, $allowedEntityIds) {
-            $q->whereIn('assigned_rm_id', $allowedRmIds)
-                ->orWhere(function ($q2) use ($allowedEntityIds) {
-                    $q2->whereNull('assigned_rm_id')
-                        ->where(function ($q3) use ($allowedEntityIds) {
-                            $q3->whereNull('ministry_id')->orWhereIn('ministry_id', $allowedEntityIds);
-                        });
-                });
-        });
+        return $query;
     }
 
     /**

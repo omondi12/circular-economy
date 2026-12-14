@@ -8,7 +8,7 @@
         />
 
         <div class="inline-flex flex-wrap rounded-lg border border-border bg-white p-1 text-sm mb-6">
-            @foreach ((auth()->user()->isAdmin() || auth()->user()->canAllocateRms() ? ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients', 'supervisors' => 'Supervisors', 'allocation' => 'Areas & rules'] : ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients']) as $key => $label)
+            @foreach ((auth()->user()->isAdmin() || auth()->user()->canAllocateRms() ? ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients', 'allocation' => 'Rules'] : ['ministries' => 'Ministries', 'state-departments' => 'State Departments', 'institutions' => 'Institutions', 'clients' => 'Clients']) as $key => $label)
                 <a
                     href="{{ $key === 'allocation' ? route('admin.allocation.index') : route('admin.assign-rms', ['view' => $key]) }}"
                     @class([
@@ -140,11 +140,6 @@
                                                     <option value="{{ $rm->id }}" @selected($department->assigned_rm_id === $rm->id)>{{ $rm->name }}</option>
                                                 @endforeach
                                             </optgroup>
-                                            <optgroup label="Supervisors">
-                                                @foreach ($assignableSupervisors as $supervisor)
-                                                    <option value="{{ $supervisor->id }}" @selected($department->assigned_rm_id === $supervisor->id)>{{ $supervisor->name }}</option>
-                                                @endforeach
-                                            </optgroup>
                                         </select>
                                     </form>
                                 </td>
@@ -203,11 +198,6 @@
                                             <optgroup label="Relationship Managers">
                                                 @foreach ($rms as $rm)
                                                     <option value="{{ $rm->id }}" @selected($institution->assigned_rm_id === $rm->id)>{{ $rm->name }}</option>
-                                                @endforeach
-                                            </optgroup>
-                                            <optgroup label="Supervisors">
-                                                @foreach ($assignableSupervisors as $supervisor)
-                                                    <option value="{{ $supervisor->id }}" @selected($institution->assigned_rm_id === $supervisor->id)>{{ $supervisor->name }}</option>
                                                 @endforeach
                                             </optgroup>
                                         </select>
@@ -369,11 +359,6 @@
                                                     <option value="{{ $rm->id }}" @selected($client->assigned_rm_id === $rm->id)>{{ $rm->name }}</option>
                                                 @endforeach
                                             </optgroup>
-                                            <optgroup label="Supervisors">
-                                                @foreach ($assignableSupervisors as $supervisor)
-                                                    <option value="{{ $supervisor->id }}" @selected($client->assigned_rm_id === $supervisor->id)>{{ $supervisor->name }}</option>
-                                                @endforeach
-                                            </optgroup>
                                         </select>
                                     </form>
                                 </td>
@@ -402,46 +387,6 @@
                 </table>
             </div>
 
-        @else
-            <p class="text-sm text-ink-faint mb-4">{{ $allRms->count() }} RM(s). Moves an RM to a different supervisor's team - use this to sort out RMs that existed before their supervisor did.</p>
-
-            <div class="bg-panel border border-border rounded-xl overflow-hidden shadow-sm overflow-x-auto">
-                <table data-stack class="w-full text-sm">
-                    <thead class="bg-brand-50 text-left text-ink-faint">
-                        <tr>
-                            <th class="px-4 py-2 font-medium">RM</th>
-                            <th class="px-4 py-2 font-medium">Currently Reports To</th>
-                            <th class="px-4 py-2 font-medium">Assign To Supervisor</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-border">
-                        @forelse ($allRms as $rm)
-                            <tr class="hover:bg-panel-muted transition-colors">
-                                <td class="px-4 py-3 font-medium">{{ $rm->name }}</td>
-                                <td class="px-4 py-3 text-ink-muted">{{ $rm->supervisor->name ?? '—' }}</td>
-                                <td class="px-4 py-3">
-                                    <form method="POST" action="{{ route('admin.assign-rms.supervisor.update', $rm) }}">
-                                        @csrf
-                                        <select
-                                            name="supervisor_id" onchange="this.form.submit()"
-                                            class="field-control w-auto"
-                                        >
-                                            <option value="">— Unassigned —</option>
-                                            @foreach ($supervisors as $supervisor)
-                                                <option value="{{ $supervisor->id }}" @selected($rm->supervisor_id === $supervisor->id)>{{ $supervisor->name }}</option>
-                                            @endforeach
-                                        </select>
-                                    </form>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="3"><x-empty-state title="No RMs yet." /></td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
         @endif
 
     {{-- Every per-row action here (RM dropdowns, CEO/contact saves) is a

@@ -13,7 +13,7 @@
             <select id="rm_id" name="rm_id" required class="field-control">
                 <option value="">Choose the RM</option>
                 @foreach ($rms as $rm)
-                    <option value="{{ $rm->id }}" @selected((int) old('rm_id', $selected?->id) === $rm->id)>{{ $rm->name }}{{ $rm->supervisor ? ' · team of '.$rm->supervisor->name : '' }}</option>
+                    <option value="{{ $rm->id }}" @selected((int) old('rm_id', $selected?->id) === $rm->id)>{{ $rm->name }}</option>
                 @endforeach
             </select>
             @error('rm_id')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror

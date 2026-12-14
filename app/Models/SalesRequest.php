@@ -10,14 +10,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * A request an RM sends up the approval chain (2026-11-30, Prompt v2 section 7): a job order, an account closing or
- * deleting an account. RM, then the RM's supervisor, then the Head of Sales. The form's fields are kept in data.
+ * deleting an account. RM (or the Sales Admin for a job order), then the Head of Sales. The form's fields are kept in data.
  */
 class SalesRequest extends Model
 {
     public const TYPES = ['job_order' => 'Job order', 'job_order_cancel' => 'Cancel a job order', 'closing' => 'Account closing', 'delete' => 'Delete account'];
 
     public const STATUSES = [
-        'draft' => 'Draft', 'submitted' => 'With the supervisor', 'with_sales_admin' => 'With the Sales Admin', 'supervisor_approved' => 'With the Head of Sales',
+        'draft' => 'Draft', 'with_sales_admin' => 'With the Sales Admin', 'with_head_of_sales' => 'With the Head of Sales',
         'returned' => 'Returned to the RM', 'rejected' => 'Rejected', 'approved' => 'Approved', 'withdrawn' => 'Withdrawn',
     ];
 
@@ -26,8 +26,8 @@ class SalesRequest extends Model
      */
     public const SLA_WORKING_DAYS = 2;
 
-    /** Waiting for a decision: with the supervisor, the Sales Admin (job orders) or the Head of Sales. */
-    public const PENDING = ['submitted', 'with_sales_admin', 'supervisor_approved'];
+    /** Waiting for a decision: with the Sales Admin (job orders) or the Head of Sales. */
+    public const PENDING = ['with_sales_admin', 'with_head_of_sales'];
 
     protected $fillable = ['type', 'opportunity_id', 'state_corporation_id', 'government_entity_id', 'status', 'version', 'data', 'submitted_by', 'rm_id', 'submitted_at', 'decided_at'];
 

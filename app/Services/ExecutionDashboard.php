@@ -20,7 +20,7 @@ class ExecutionDashboard
     public function build(array $filters): array
     {
         $jobOrders = JobOrder::query()
-            ->with(['stateCorporation', 'governmentEntity', 'rm.supervisor', 'executionManager', 'history', 'executionPlan'])->withCount('collections')
+            ->with(['stateCorporation', 'governmentEntity', 'rm', 'executionManager', 'history', 'executionPlan'])->withCount('collections')
             ->when($filters['kind'] === OrderBook::SALE, fn ($q) => $q->where('lot', 1))
             ->when($filters['kind'] === OrderBook::DISPOSAL, fn ($q) => $q->where('lot', 2))
             ->when($filters['manager_id'], fn ($q, $v) => $q->where('execution_manager_id', $v))

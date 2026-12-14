@@ -94,7 +94,7 @@ class ReportPipelineTest extends TestCase
 
         // "Not interested" needs no next action: it sends an account closing for approval instead
         $this->log([...$base, 'not_interested' => '1', 'not_interested_reason' => 'has_provider', 'revisit_date' => today()->addMonths(6)->toDateString()])->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame(['closing', 'supervisor_approved'], [SalesRequest::sole()->type, SalesRequest::sole()->status]);
+        $this->assertSame(['closing', 'with_head_of_sales'], [SalesRequest::sole()->type, SalesRequest::sole()->status]);
     }
 
     public function test_reports_logged_before_are_negotiation_and_clients_past_it_are_hot(): void

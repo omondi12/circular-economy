@@ -105,21 +105,13 @@ class Lso extends Model
     }
 
     /**
-     * Restricts to LSOs a viewer may see - own only for an RM, own team
-     * (plus themselves) for a supervisor, everything for admin/office
-     * admin/operations. Mirrors AuditLog::scopeVisibleTo() /
-     * StateCorporation::scopeVisibleTo().
+     * Restricts to LSOs a viewer may see - own only for an RM, everything
+     * for admin/office admin/operations and sales management.
      */
     public function scopeVisibleTo($query, User $viewer)
     {
         if (in_array($viewer->role, [User::ROLE_ADMIN, User::ROLE_OFFICE_ADMIN, User::ROLE_EXECUTION_MANAGER, User::ROLE_HEAD_OF_OPERATIONS, User::ROLE_EXECUTION_ADMIN, User::ROLE_SALES_ADMIN, User::ROLE_HEAD_OF_SALES, User::ROLE_FINANCE_OFFICER], true)) {
             return $query;
-        }
-
-        if ($viewer->isSupervisor()) {
-            $rmIds = $viewer->rms()->pluck('id')->push($viewer->id);
-
-            return $query->whereIn('user_id', $rmIds);
         }
 
         return $query->where('user_id', $viewer->id);

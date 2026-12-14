@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
  * The sales dashboard (2026-11-30, Prompt v2 section 10): the pipeline by lot and stage with conversion, time in
  * stage, stale and overdue counts and the waiting-on breakdown; reporting against expected, report quality per RM,
  * accounts with no activity, orphans and unclassified lots; approvals and closings; targets against actual. Drills
- * from the Head of Sales to a supervisor, an RM and their accounts through the filters.
+ * from the Head of Sales to an RM and their accounts through the filters.
  */
 class SalesDashboard
 {
@@ -30,7 +30,7 @@ class SalesDashboard
     public function __construct(private readonly OpportunityService $opportunities) {}
 
     /**
-     * @param  array{from: string, to: string, lot: ?int, supervisor_id: ?int, rm_id: ?int, stage: ?string}  $filters
+     * @param  array{from: string, to: string, lot: ?int, rm_id: ?int, stage: ?string}  $filters
      * @return array<string, mixed>
      */
     public function build(array $filters, ?User $viewer): array
@@ -38,21 +38,14 @@ class SalesDashboard
         $from = Carbon::parse($filters['from'])->startOfDay();
         $to = Carbon::parse($filters['to'])->endOfDay();
 
-        // Who is in scope: everyone for the Head of Sales, admins and the boss's link; a supervisor's team; an RM
-        $team = User::whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR])->get(['id', 'name', 'role', 'supervisor_id', 'is_active', 'created_at']);
-        $scope = match (true) {
-            $viewer?->isSupervisor() => $team->filter(fn ($u) => $u->id === $viewer->id || $u->supervisor_id === $viewer->id),
-            $viewer?->isRm() => $team->where('id', $viewer->id),
-            default => $team,
-        };
-        if ($filters['supervisor_id']) {
-            $scope = $scope->filter(fn ($u) => $u->id === $filters['supervisor_id'] || $u->supervisor_id === $filters['supervisor_id']);
-        }
+        // Who is in scope: everyone for the Head of Sales, admins and the boss's link; an RM themselves
+        $team = User::where('role', User::ROLE_RM)->get(['id', 'name', 'role', 'is_active', 'created_at']);
+        $scope = $viewer?->isRm() ? $team->where('id', $viewer->id) : $team;
         if ($filters['rm_id']) {
             $scope = $scope->where('id', $filters['rm_id']);
         }
         $rmIds = $scope->pluck('id')->all();
-        $everyone = ! $filters['supervisor_id'] && ! $filters['rm_id'] && ($viewer === null || $viewer->seesAllSales() || $viewer->isOfficeAdmin());
+        $everyone = ! $filters['rm_id'] && ($viewer === null || $viewer->seesAllSales() || $viewer->isOfficeAdmin());
 
         $all = ($everyone ? Opportunity::query() : Opportunity::query()->ownedBy($rmIds ?: [0]))
             ->with(Opportunity::listRelations())
@@ -100,7 +93,6 @@ class SalesDashboard
                 'closings_by_reason' => $requests->where('type', 'closing')->where('status', 'approved')->countBy(fn ($r) => $r->data['reason_label'] ?? 'Other'),
                 'pending' => SalesRequest::pending()->when(! $everyone, fn ($q) => $q->whereIn('submitted_by', $rmIds ?: [0]))->count(),
             ],
-            'supervisors' => $this->bySupervisor($scope, $open, $reports, $workingDays),
             'rms' => $this->byRm($activeRms, $open, $reports, $workingDays, $from, $to),
             'accounts' => $filters['rm_id'] ? $open->sortBy(fn ($o) => $o->last_activity_at?->timestamp ?? 0)->values() : collect(),
             'workingDays' => $workingDays,
@@ -144,28 +136,6 @@ class SalesDashboard
             filled($r->next_action) && $r->follow_up_date !== null && $r->follow_up_date->gt($r->report_date),
             mb_strlen((string) $r->outcome) >= 20,
         ])->filter()->count() / 4 * 100));
-    }
-
-    /**
-     * @return Collection<int, array<string, mixed>>
-     */
-    private function bySupervisor(Collection $scope, Collection $open, Collection $reports, int $workingDays): Collection
-    {
-        return $scope->where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->map(function (User $supervisor) use ($scope, $open, $reports, $workingDays) {
-            $ids = $scope->filter(fn ($u) => $u->id === $supervisor->id || $u->supervisor_id === $supervisor->id)->pluck('id');
-            $theirs = $open->filter(fn ($o) => $ids->contains($o->ownerRmId()));
-            $theirReports = $reports->whereIn('rm_id', $ids);
-
-            return [
-                'supervisor' => $supervisor,
-                'rms' => $scope->where('supervisor_id', $supervisor->id)->where('is_active', true)->count(),
-                'open' => $theirs->count(),
-                'stale' => $theirs->filter->isStale()->count(),
-                'reports' => $theirReports->count(),
-                'expected' => $scope->where('supervisor_id', $supervisor->id)->where('is_active', true)->count() * $workingDays * self::REPORTS_PER_RM_PER_DAY,
-                'quality' => $this->quality($theirReports),
-            ];
-        })->sortByDesc('open')->values();
     }
 
     /**

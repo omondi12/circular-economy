@@ -7,19 +7,19 @@
 
     <x-page-header
         title="Allocate unallocated accounts at random"
-        subtitle="Nothing has moved yet. Every client company and government body with no RM, or held by a deactivated user, is dealt at random to the active RMs in a supervisor team, each to the RM with the fewest accounts at that moment. Check the list, draw again if you want a different spread, then apply."
+        subtitle="Nothing has moved yet. Every client company and government body with no RM, or held by a deactivated user, is dealt at random to the active RMs, each to the RM with the fewest accounts at that moment. Check the list, draw again if you want a different spread, then apply."
         :back="route('admin.allocation.index')"
-        back-label="Back to areas & rules"
+        back-label="Back to the rules"
     />
 
     @if ($rmCount === 0)
-        <x-empty-state title="No RM can take accounts." message="Put active RMs in a supervisor team on the Supervisors tab first." />
+        <x-empty-state title="No RM can take accounts." message="Activate an RM in Team Accounts first." />
     @elseif ($moves->isEmpty())
         <x-empty-state title="Every account has a working RM." message="There is nothing to allocate." />
     @else
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
             <x-stat-tile label="Accounts to allocate" icon="inbox" tone="violet" :value="number_format($moves->count())" :hint="$moves->countBy('kind')->map(fn ($n, $k) => $k.' '.$n)->join(' · ')" />
-            <x-stat-tile label="RMs receiving" icon="users" tone="teal" :value="number_format($moves->pluck('to.id')->unique()->count())" :hint="'Of '.$rmCount.' active RMs in a supervisor team'" />
+            <x-stat-tile label="RMs receiving" icon="users" tone="teal" :value="number_format($moves->pluck('to.id')->unique()->count())" :hint="'Of '.$rmCount.' active RMs'" />
             <x-stat-tile label="Held by deactivated users" icon="alert-triangle" tone="gold" :value="number_format($moves->whereNotNull('from')->count())" hint="Move to an active RM" />
             <x-stat-tile label="RMs above {{ $max }} after" icon="building" tone="rose" :value="number_format($over)" :hint="$over ? 'There are more accounts than RMs can take at '.$max.' each' : 'Every RM stays within the rule'" />
         </div>
@@ -43,7 +43,7 @@
                                     <td class="px-4 py-2 font-medium" data-label="Account">{{ $m['client']->name }}</td>
                                     <td class="px-4 py-2 text-xs text-ink-faint" data-label="Type">{{ $m['kind'] }}</td>
                                     <td class="px-4 py-2 text-ink-muted" data-label="Now">{{ $m['from'] ? $m['from']->name.' (deactivated)' : 'No RM' }}</td>
-                                    <td class="px-4 py-2" data-label="To">{{ $m['to']->name }}<span class="block text-xs text-ink-faint">{{ $m['to']->supervisor?->name ? 'Team of '.$m['to']->supervisor->name : '' }}</span></td>
+                                    <td class="px-4 py-2" data-label="To">{{ $m['to']->name }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -56,7 +56,7 @@
                 <ul class="mt-3 divide-y divide-border text-sm">
                     @foreach ($plan['after'] as $r)
                         <li class="flex justify-between gap-3 py-2">
-                            <span>{{ $r['rm']->name }}<span class="block text-xs text-ink-faint">{{ $r['rm']->supervisor?->name }}</span></span>
+                            <span>{{ $r['rm']->name }}</span>
                             <span class="whitespace-nowrap tabular-nums {{ $r['after'] > $max ? 'text-danger' : '' }}">{{ $r['before'] }} → {{ $r['after'] }}</span>
                         </li>
                     @endforeach

@@ -38,7 +38,7 @@ class JobOrderRequestController extends Controller
             'requests' => $requests,
             'fills' => $fills,
             // The Sales Admin fills a job order for any client; an RM asks for one for their own clients
-            'clients' => $fills ? $this->clients(null) : ($user->isRm() || $user->isSupervisor() ? $this->clients($user) : collect()),
+            'clients' => $fills ? $this->clients(null) : ($user->isRm() ? $this->clients($user) : collect()),
             'asks' => $fills ? JobOrderAsk::open()->with(['rm', 'stateCorporation', 'governmentEntity'])->oldest()->get()
                 : JobOrderAsk::where('rm_id', $user->id)->with(['stateCorporation', 'governmentEntity', 'salesRequest.jobOrder', 'handler'])->latest()->limit(50)->get(),
         ]);
@@ -66,7 +66,7 @@ class JobOrderRequestController extends Controller
     public function ask(Request $request): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user->isRm() || $user->isSupervisor(), 403);
+        abort_unless($user->isRm(), 403);
         $data = $request->validate([
             'client' => ['required', 'regex:/^(sc|ge)-\d+$/'],
             'lot' => ['required', Rule::in([1, 2])],

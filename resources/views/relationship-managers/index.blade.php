@@ -19,7 +19,6 @@
                     <tr>
                         <th class="px-4 py-2 font-medium"></th>
                         <th class="px-4 py-2 font-medium">Name</th>
-                        <th class="px-4 py-2 font-medium">Supervisor</th>
                         <th class="px-4 py-2 font-medium">Assigned Clients</th>
                         <th class="px-4 py-2 font-medium">Collections</th>
                         <th class="px-4 py-2 font-medium">Facilitations</th>
@@ -39,7 +38,6 @@
                                 @endif
                             </td>
                             <td class="px-4 py-3 font-medium">{{ $rm->name }}</td>
-                            <td class="px-4 py-3 text-ink-faint">{{ $rm->supervisor->name ?? '—' }}</td>
                             <td class="px-4 py-3 tabular-nums">{{ number_format($rm->client_count) }}</td>
                             <td class="px-4 py-3 tabular-nums">{{ number_format($rm->collection_count) }}</td>
                             <td class="px-4 py-3 tabular-nums">{{ number_format($rm->requisition_count) }}</td>
@@ -51,7 +49,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7"><x-empty-state title="No RM accounts yet." /></td>
+                            <td colspan="6"><x-empty-state title="No RM accounts yet." /></td>
                         </tr>
                     @endforelse
                 </tbody>

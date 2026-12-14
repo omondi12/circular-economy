@@ -14,8 +14,8 @@ use Random\Randomizer;
 /**
  * Random allocation of the accounts nobody works (2026-12-02, the boss: after the government bodies were added, about
  * 376 accounts had no RM). An unallocated account is a client company or a government body (ministry, state department
- * or institution) with no RM, or held by a deactivated user. They are shuffled and dealt to the active RMs in a
- * supervisor's team, each going to the RM with the fewest accounts at that moment (ties drawn at random), so the load
+ * or institution) with no RM, or held by a deactivated user. They are shuffled and dealt to the active RMs (every
+ * one since supervisors' teams were removed, 2026-12-14), each going to the RM with the fewest accounts at that moment (ties drawn at random), so the load
  * evens out. The plan is shown first and applied only on confirmation; the seed makes the confirmed plan the one shown.
  */
 class RandomAllocation
@@ -43,15 +43,13 @@ class RandomAllocation
     }
 
     /**
-     * The RMs who can take accounts: active RMs in an active supervisor's team.
+     * The RMs who can take accounts: every active RM.
      *
      * @return Collection<int, User>
      */
     public function rms(): Collection
     {
-        $supervisors = User::query()->where('role', User::ROLE_SUPERVISOR)->where('is_active', true)->pluck('id');
-
-        return User::assignableRms()->whereIn('supervisor_id', $supervisors)->with('supervisor:id,name')->orderBy('name')->get();
+        return User::assignableRms()->orderBy('name')->get();
     }
 
     /**

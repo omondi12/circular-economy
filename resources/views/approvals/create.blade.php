@@ -1,6 +1,6 @@
 <x-layout :title="\App\Models\SalesRequest::TYPES[$type]">
     <x-page-header :title="\App\Models\SalesRequest::TYPES[$type].' · '.$client?->name"
-        :subtitle="$type === 'job_order' ? 'Goes to the Head of Sales, then the Head of Execution and the Execution Admin.' : 'Goes to your supervisor, then the Head of Sales.'"
+        :subtitle="$type === 'job_order' ? 'Goes to the Head of Sales, then the Head of Execution and the Execution Admin.' : 'Goes to the Head of Sales.'"
         :back="$type === 'job_order' ? route('job-orders.index') : route('pipeline.show', $opportunity)" :back-label="$type === 'job_order' ? 'Back to job orders' : 'Back to the opportunity'" />
 
     @if ($ask ?? null)

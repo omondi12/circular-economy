@@ -25,8 +25,8 @@ class OpportunityService
     public const NEXT_ACTION_WINDOW_DAYS = 180;
 
     /**
-     * The opportunities a user may see: an RM their own clients', a supervisor their team's (and their own),
-     * the Head of Sales and admins every one. Others none.
+     * The opportunities a user may see: an RM their own clients', the Head of Sales and admins every one. Others
+     * none.
      */
     public function visibleTo(User $user): Builder
     {
@@ -34,7 +34,6 @@ class OpportunityService
 
         return match (true) {
             $user->seesAllSales() || $user->isOfficeAdmin() => $query,
-            $user->isSupervisor() => $query->ownedBy([$user->id, ...$user->rms()->pluck('id')->all()]),
             $user->isRm() => $query->ownedBy([$user->id]),
             default => $query->whereRaw('1 = 0'),
         };
@@ -65,7 +64,7 @@ class OpportunityService
     }
 
     /**
-     * May move its stage and log on it: the owning RM, the owner's supervisor, the Head of Sales, an admin.
+     * May move its stage and log on it: the owning RM, the Head of Sales, an admin.
      */
     public function canManage(User $user, Opportunity $opportunity): bool
     {
@@ -74,14 +73,8 @@ class OpportunityService
         }
 
         $ownerId = $opportunity->ownerRmId();
-        if ($ownerId === null) {
-            return false;
-        }
-        if ($ownerId === $user->id) {
-            return true;
-        }
 
-        return $user->isSupervisor() && User::whereKey($ownerId)->where('supervisor_id', $user->id)->exists();
+        return $ownerId !== null && $ownerId === $user->id;
     }
 
     /**
@@ -114,7 +107,7 @@ class OpportunityService
 
     /**
      * Move an open opportunity to another stage, forward, back or skipping, with a note (2026-11-30, the boss: no
-     * supervisor approval between stages; approval is only for job orders and their cancellation). The stage's exit
+     * approval between stages; approval is only for job orders and their cancellation). The stage's exit
      * criteria are a checklist: the ones ticked are kept in the history note. Won only comes from an approved job order.
      *
      * @param  list<string>  $criteria  the exit criteria ticked

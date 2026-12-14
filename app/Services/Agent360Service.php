@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * What Agent 360 (the RM register shared with Adam AHB Souq) sees of Westport, through /api/agent360/v1:
- * the RMs and supervisors, the clients assigned to each, their activity, and their logins.
+ * the RMs, the clients assigned to each, their activity, and their logins.
  *
  * Clients = the institutions, organisations and offices assigned to the RM: state corporations plus government
  * entities (ministries, state departments, institutions) whose assigned_rm_id is them. RM commission is the same
@@ -29,7 +29,7 @@ use Illuminate\Validation\ValidationException;
 class Agent360Service
 {
     /**
-     * @return list<array{id: string, name: string, phone: ?string, email: string, role: string, supervisor_id: ?string, active: bool}>
+     * @return list<array{id: string, name: string, phone: ?string, email: string, role: string, active: bool}>
      */
     public function agents(): array
     {
@@ -106,7 +106,7 @@ class Agent360Service
      * Creates the RM's login with a temporary password. An RM who already has a login (same email or phone) gets
      * that one back instead of a duplicate.
      *
-     * @param  array{name: string, phone: string, email: string, supervisor_id?: ?int}  $data
+     * @param  array{name: string, phone: string, email: string}  $data
      * @return array{agent: array<string, mixed>, created: bool, temporary_password: ?string}
      */
     public function create(array $data): array
@@ -121,7 +121,6 @@ class Agent360Service
         }
 
         $password = Str::password(12, symbols: false);
-        $supervisor = isset($data['supervisor_id']) ? User::where('role', User::ROLE_SUPERVISOR)->find($data['supervisor_id']) : null;
 
         $user = User::create([
             'name' => trim($data['name']),
@@ -130,7 +129,6 @@ class Agent360Service
             'password' => $password,
             'role' => User::ROLE_RM,
             'is_active' => true,
-            'supervisor_id' => $supervisor?->id,
         ]);
 
         AuditLog::record('agent360.rm_created', $user, ['name' => $user->name]);
@@ -155,47 +153,8 @@ class Agent360Service
     }
 
     /**
-     * Agent 360 manages the teams (2026-11-04): the RM now reports to this supervisor, or to none.
-     *
-     * @return array<string, mixed>
-     *
-     * @throws ValidationException when the user is not an RM or the supervisor is not an active supervisor
-     */
-    public function setSupervisor(User $rm, ?User $supervisor): array
-    {
-        if (! $rm->isRm()) {
-            throw ValidationException::withMessages(['id' => 'Only an RM is put in a supervisor\'s team.']);
-        }
-        if ($supervisor && (! $supervisor->isSupervisor() || ! $supervisor->is_active)) {
-            throw ValidationException::withMessages(['supervisor_id' => 'That user is not an active supervisor.']);
-        }
-
-        $previous = $rm->supervisor?->name;
-        $rm->forceFill(['supervisor_id' => $supervisor?->id])->save();
-        AuditLog::record('user.supervisor_assigned', $rm, ['rm' => $rm->name, 'previous_supervisor' => $previous, 'new_supervisor' => $supervisor?->name, 'via' => 'Agent 360']);
-
-        return $this->present($rm);
-    }
-
-    /**
-     * Agent 360 made this RM a supervisor (2026-11-04): they leave any team, keep the clients assigned to them, and
-     * their team is the RMs put under them.
-     *
-     * @return array<string, mixed>
-     */
-    public function makeSupervisor(User $user): array
-    {
-        if (! $user->isSupervisor()) {
-            $user->forceFill(['role' => User::ROLE_SUPERVISOR, 'supervisor_id' => null])->save();
-            AuditLog::record('agent360.rm_made_supervisor', $user, ['name' => $user->name]);
-        }
-
-        return $this->present($user);
-    }
-
-    /**
      * Agent 360 distributes clients between RMs (2026-11-10): the client with this clients-record id (sc-… a state
-     * corporation, ge-… a government entity) is now assigned to this RM or supervisor, who must be active. A state
+     * corporation, ge-… a government entity) is now assigned to this RM, who must be active. A state
      * corporation gets its own RM (an override of its state department's); a ministry or state department moves with
      * every client under it that has no override, as WIC's own pages count.
      *
@@ -224,7 +183,7 @@ class Agent360Service
     }
 
     /**
-     * One RM or supervisor by id; any other user (admin, operations …) is not reachable through the API.
+     * One RM by id; any other user (admin, operations …) is not reachable through the API.
      */
     public function find(string $id): ?User
     {
@@ -237,12 +196,12 @@ class Agent360Service
     private function agentQuery(): Builder
     {
         // Demo accounts excluded the same way as assignableRms()
-        return User::query()->whereIn('role', [User::ROLE_RM, User::ROLE_SUPERVISOR])
+        return User::query()->where('role', User::ROLE_RM)
             ->where('email', 'not like', '%@demo.amac-circular.local');
     }
 
     /**
-     * @return array{id: string, name: string, phone: ?string, email: string, role: string, supervisor_id: ?string, active: bool}
+     * @return array{id: string, name: string, phone: ?string, email: string, role: string, active: bool}
      */
     private function present(User $user): array
     {
@@ -254,7 +213,6 @@ class Agent360Service
             'phone' => preg_match('/^254[17]\d{8}$/', $phone) ? $phone : null,
             'email' => $user->email,
             'role' => $user->role,
-            'supervisor_id' => $user->supervisor_id ? (string) $user->supervisor_id : null,
             'active' => (bool) $user->is_active,
         ];
     }

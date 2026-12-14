@@ -20,12 +20,12 @@ use Throwable;
 
 /**
  * Daily transport + airtime facilitation requests, per the boss's brief
- * (2026-09-17, extended 2026-09-19, 2026-09-28). RMs, Supervisors, Office
- * Admins and Operations request for themselves; admins, supervisors and
+ * (2026-09-17, extended 2026-09-19, 2026-09-28). RMs, Office Admins and
+ * Operations request for themselves; admins, the Head of Sales and
  * office admins can all approve or decline, while only office admins can
  * pay (see authorizeApproval() for the per-request rules - nobody
  * approves their own, and an Office Admin's or an Operations account's
- * request needs a full Admin specifically - not a Supervisor, not
+ * request needs a full Admin specifically - not the Head of Sales, not
  * another Office Admin). Three surfaces share the same underlying data:
  *  - /requisitions        - a requester's own history + new-request form
  *  - /admin/requisitions  - every request, stat breakdown, approval and payment
@@ -84,7 +84,7 @@ class RequisitionController extends Controller
         $now = now();
 
         // Stored as one comma-separated string (no schema/display change
-        // needed elsewhere) - an RM/Supervisor can visit several
+        // needed elsewhere) - an RM can visit several
         // institutions in one day but it's still one day's facilitation
         // request (2026-09-18).
         $institutionVisiting = collect($data['institutions'])
@@ -207,7 +207,7 @@ class RequisitionController extends Controller
 
     /**
      * Every request, a stat breakdown, and the approval/payment actions -
-     * reachable by anyone who can approve requisitions (admin, supervisor,
+     * reachable by anyone who can approve requisitions (admin, Head of Sales,
      * office admin). Individual actions still run their own per-request
      * authorization (see authorizeApproval()).
      */

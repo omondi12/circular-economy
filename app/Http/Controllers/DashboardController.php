@@ -406,7 +406,7 @@ class DashboardController extends Controller
             // A UTF-8 BOM so Excel doesn't mangle names with accents/special characters.
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, ['Name', 'Classification', 'Ministry', 'State Department', 'RM', 'Supervisor', 'Contact Person', 'Cluster', 'Class', 'Sub-Class', 'Phase']);
+            fputcsv($handle, ['Name', 'Classification', 'Ministry', 'State Department', 'RM', 'Contact Person', 'Cluster', 'Class', 'Sub-Class', 'Phase']);
 
             foreach ($corporations as $corp) {
                 $rm = $corp->effectiveAssignedRm();
@@ -417,7 +417,6 @@ class DashboardController extends Controller
                     $corp->ministryDisplay(),
                     $corp->stateDepartmentDisplay(),
                     $rm?->name ?? '',
-                    $rm?->supervisor?->name ?? '',
                     $corp->latestReport?->contact_person ?? '',
                     $corp->cluster,
                     $corp->class,
@@ -437,7 +436,7 @@ class DashboardController extends Controller
         $filters = $this->stateCorporationsFilters($request);
 
         return StateCorporation::query()
-            ->with(['ministry.parent.assignedRm', 'ministry.assignedRm', 'assignedRm.supervisor', 'latestReport'])
+            ->with(['ministry.parent.assignedRm', 'ministry.assignedRm', 'latestReport'])
             ->when($filters['phase'], fn ($q, $v) => $q->where('phase', $v))
             ->when($filters['classification'], fn ($q, $v) => $q->where('classification', $v))
             ->when($filters['q'], fn ($q, $v) => $q->where('name', 'like', "%{$v}%"))
@@ -473,7 +472,6 @@ class DashboardController extends Controller
     public function relationshipManagersIndex(): View
     {
         $rms = User::assignableRms()
-            ->with('supervisor')
             ->withCount(['collections as collection_count', 'requisitions as requisition_count'])
             ->orderBy('name')
             ->get()
@@ -526,46 +524,6 @@ class DashboardController extends Controller
             'pendingCount' => $pendingCount,
             'facilitationUnlocked' => (bool) session('requisition_unlocked'),
         ]);
-    }
-
-    /**
-     * The public "Supervisors" register - each supervisor's team size and
-     * the total clients under them. Behind the homepage's Supervisors stat
-     * card, which linked nowhere until now (2026-09-07).
-     *
-     * After the supervisors, "Unassigned" (2026-11-27, the boss: "Supervisor
-     * Number 11"): the active RMs with no supervisor and the clients they
-     * hold, and the accounts with no RM at all - state corporations nobody
-     * covers and government bodies (ministries, state departments,
-     * institutions) with no RM.
-     */
-    public function supervisorsIndex(): View
-    {
-        $supervisors = User::where('role', User::ROLE_SUPERVISOR)
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get()
-            ->map(function (User $supervisor) {
-                $rms = $supervisor->rms->where('is_active', true);
-
-                return [
-                    'supervisor' => $supervisor,
-                    'rmCount' => $rms->count(),
-                    'clientCount' => $rms->sum(fn (User $rm) => $rm->effectiveStateCorporations()->count()),
-                ];
-            });
-
-        $rmsWithout = User::orphanedRms()->where('is_active', true)->pluck('id');
-        $unassigned = [
-            'rmCount' => $rmsWithout->count(),
-            'clientsOfRmsWithout' => $rmsWithout->isEmpty() ? 0 : StateCorporation::assignedToRm($rmsWithout->all())->count(),
-            'corporationsWithoutRm' => StateCorporation::query()->with('ministry.parent')->get()
-                ->filter(fn (StateCorporation $client) => $client->effectiveAssignedRmId() === null)->count(),
-            'bodiesWithoutRm' => GovernmentEntity::query()->whereNull('assigned_rm_id')->count(),
-        ];
-        $unassigned['clientCount'] = $unassigned['clientsOfRmsWithout'] + $unassigned['corporationsWithoutRm'] + $unassigned['bodiesWithoutRm'];
-
-        return view('supervisors.index', ['supervisors' => $supervisors, 'unassigned' => $unassigned]);
     }
 
     /**

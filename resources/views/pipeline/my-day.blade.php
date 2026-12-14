@@ -22,7 +22,7 @@
 
         @if ($comments->isNotEmpty() || $requests->isNotEmpty())
             <section class="bg-panel border border-border rounded-xl p-5 shadow-sm">
-                <h2 class="font-medium text-ink">From your supervisor</h2>
+                <h2 class="font-medium text-ink">From the Head of Sales</h2>
                 <ul class="mt-3 divide-y divide-border text-sm">
                     @foreach ($requests as $r)
                         <li class="py-2"><a href="{{ route('approvals.show', $r) }}" class="text-brand-700 hover:underline">{{ \App\Models\SalesRequest::TYPES[$r->type] }} returned</a>: fix and send again.</li>

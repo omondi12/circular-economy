@@ -1,7 +1,7 @@
 <x-layout title="New Account">
         <x-page-header
             title="New Account"
-            :subtitle="auth()->user()->isAdmin() ? 'Create login credentials for a Relationship Manager, Supervisor or Office Admin.' : 'Create login credentials for a new RM on your team.'"
+            :subtitle="auth()->user()->isAdmin() ? 'Create login credentials for a Relationship Manager or a staff member.' : 'Create login credentials for a new RM.'"
             :back="route('admin.users')"
             back-label="Back to accounts"
         />
@@ -23,10 +23,6 @@
                             <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
                                 <input type="radio" name="role" value="rm" checked class="text-brand-700 focus:ring-brand-600">
                                 Relationship Manager
-                            </label>
-                            <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
-                                <input type="radio" name="role" value="supervisor" class="text-brand-700 focus:ring-brand-600">
-                                Supervisor
                             </label>
                             <label class="inline-flex items-center gap-2 text-sm min-h-10 cursor-pointer">
                                 <input type="radio" name="role" value="office_admin" class="text-brand-700 focus:ring-brand-600">
@@ -58,19 +54,6 @@
                             </label>
                         </div>
                         </fieldset>
-                    </div>
-
-                    <div class="px-4 py-3 border-t border-border">
-                        <label for="supervisor_id" class="block text-sm font-medium text-ink-muted mb-2">Supervisor (if creating an RM)</label>
-                        <select
-                            id="supervisor_id" name="supervisor_id"
-                            class="field-control"
-                        >
-                            <option value="">— Unassigned —</option>
-                            @foreach ($supervisors as $supervisor)
-                                <option value="{{ $supervisor->id }}">{{ $supervisor->name }}</option>
-                            @endforeach
-                        </select>
                     </div>
                 @endif
             </div>

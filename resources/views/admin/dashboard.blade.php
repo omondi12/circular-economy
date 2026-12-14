@@ -27,17 +27,13 @@
         <h2 class="section-title">People &amp; RM Operations</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
             <x-stat-tile
-                :label="$isSupervisor ? 'My Relationship Managers' : 'Relationship Managers'"
+                label="Relationship Managers"
                 :value="number_format($userCount)" hint="Tap to manage accounts" icon="building" tone="teal"
                 :href="route('admin.users')"
             />
-            @if ($isSupervisor)
-                <x-stat-tile label="My Client Reports" :value="number_format($reportCount)" hint="Reports you've personally logged" icon="calendar" tone="violet" :href="route('reports.index')" />
-            @else
-                <x-stat-tile label="Supervisors" :value="number_format($supervisorCount)" hint="Tap to manage accounts" icon="user" tone="violet" :href="route('admin.users')" />
-            @endif
+            <x-stat-tile label="Client Reports" :value="number_format($reportCount)" hint="Daily engagement reports logged" icon="calendar" tone="violet" :href="route('reports.index')" />
             <x-stat-tile
-                :label="$isSupervisor ? 'My Client Coverage' : 'Client Coverage'"
+                label="Client Coverage"
                 :value="number_format($assignedClientCount)"
                 :hint="$unassignedClientCount > 0 ? number_format($unassignedClientCount).' still need an RM' : 'Every client has an RM assigned'"
                 icon="building" tone="green"
@@ -51,9 +47,6 @@
                 :href="route('admin.assign-rms')"
             />
             <x-stat-tile label="Total Submissions" :value="number_format($submissionCount)" hint="Across all RMs and legacy data" icon="document" tone="gold" :href="route('dashboard')" />
-            @unless ($isSupervisor)
-                <x-stat-tile label="Client Reports" :value="number_format($reportCount)" hint="Daily engagement reports logged" icon="calendar" tone="violet" :href="route('reports.index')" />
-            @endunless
         </div>
 
         @php
@@ -115,12 +108,12 @@
                 :hint="$targetAchievementAverage !== null ? 'Across '.number_format($activeTargetCount).' target(s) for '.number_format($activeTargetRmCount).' RM(s) this period' : 'Set a target for the current period'"
                 icon="scale" tone="violet" :href="route('admin.rm-targets.index')"
             />
-            <x-stat-tile label="RM Performance" value="View" :hint="$isSupervisor ? 'Ministries and activity per RM on your team' : 'Ministries and activity per RM'" icon="landmark" tone="rose" :href="route('admin.rm-performance')" />
+            <x-stat-tile label="RM Performance" value="View" hint="Ministries and activity per RM" icon="landmark" tone="rose" :href="route('admin.rm-performance')" />
             <x-stat-tile
                 label="Requisitions" :value="number_format($requisitionPendingCount)"
-                :hint="($isSupervisor || $isExecutionManager) ? 'My pending transport/airtime requests' : 'Pending transport/airtime requests to approve'"
+                :hint="$isExecutionManager ? 'My pending transport/airtime requests' : 'Pending transport/airtime requests to approve'"
                 icon="calendar" tone="teal"
-                :href="($isSupervisor || $isExecutionManager) ? route('requisitions.mine') : route('admin.requisitions.index')"
+                :href="$isExecutionManager ? route('requisitions.mine') : route('admin.requisitions.index')"
             />
         </div>
 
@@ -133,15 +126,13 @@
             <a href="{{ route('admin.assign-rms', ['view' => 'clients']) }}" class="btn btn-secondary">
                 <x-icon name="building-community" size="15" /> Clients &amp; Reports
             </a>
-            @unless ($isSupervisor)
-                <a href="{{ route('state-corporations.export') }}" class="btn btn-secondary">
-                    <x-icon name="file-text" size="15" /> Download Clients
-                </a>
-            @endunless
+            <a href="{{ route('state-corporations.export') }}" class="btn btn-secondary">
+                <x-icon name="file-text" size="15" /> Download Clients
+            </a>
             <a href="{{ route('admin.audit-log') }}" class="btn btn-secondary">
                 <x-icon name="scale" size="15" /> Audit Log
             </a>
-            @unless ($isSupervisor || $isExecutionManager)
+            @unless ($isExecutionManager)
                 <a href="{{ route('admin.nawiri-treasury.edit') }}" class="btn btn-secondary">
                     <x-icon name="building-bank" size="15" /> Nawiri Treasury
                 </a>
@@ -150,7 +141,7 @@
 
         <div class="bg-panel border border-border rounded-xl overflow-hidden shadow-sm">
             <div class="px-5 py-4 border-b border-border flex items-center justify-between">
-                <h2 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">Recent Activity{{ $isSupervisor ? ' - Your Team' : '' }}</h2>
+                <h2 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">Recent Activity</h2>
                 <a href="{{ route('admin.audit-log') }}" class="text-sm text-brand-700 hover:text-brand-800 font-medium">View full log →</a>
             </div>
             <table data-stack class="w-full text-sm">

@@ -30,12 +30,12 @@ class NawiriTreasurySettingsTest extends TestCase
         ]);
     }
 
-    public function test_guests_supervisors_and_relationship_managers_cannot_manage_treasury(): void
+    public function test_guests_heads_of_sales_and_relationship_managers_cannot_manage_treasury(): void
     {
         Http::preventStrayRequests();
         $this->get(route('admin.nawiri-treasury.edit'))->assertRedirect(route('login'));
         $this->put(route('admin.nawiri-treasury.update'), [])->assertRedirect(route('login'));
-        foreach ([User::ROLE_SUPERVISOR, User::ROLE_RM] as $role) {
+        foreach ([User::ROLE_HEAD_OF_SALES, User::ROLE_RM] as $role) {
             $user = User::factory()->create(['role' => $role]);
             $this->actingAs($user)->get(route('admin.nawiri-treasury.edit'))->assertForbidden();
             $this->put(route('admin.nawiri-treasury.update'), [])->assertForbidden();
@@ -55,8 +55,8 @@ class NawiriTreasurySettingsTest extends TestCase
         // gets the same breadth of /admin as Operations, on top of - not
         // instead of - Requisitions and Treasury.
         $this->get('/admin')->assertOk();
-        $supervisor = User::factory()->create(['role' => User::ROLE_SUPERVISOR]);
-        $this->actingAs($supervisor)->get(route('admin.requisitions.index'))
+        $headOfSales = User::factory()->create(['role' => User::ROLE_HEAD_OF_SALES]);
+        $this->actingAs($headOfSales)->get(route('admin.requisitions.index'))
             ->assertOk()->assertDontSee(route('admin.nawiri-treasury.edit'));
     }
 

@@ -101,13 +101,13 @@ class Opportunity extends Model
     }
 
     /**
-     * Needs reassignment: no RM, or an RM whose account is deactivated, or an RM with no supervisor.
+     * Needs reassignment: no RM, or an RM whose account is deactivated.
      */
     public function needsReassignment(): bool
     {
         $rm = $this->ownerRm();
 
-        return $rm === null || ! $rm->is_active || ($rm->isRm() && $rm->supervisor_id === null);
+        return $rm === null || ! $rm->is_active;
     }
 
     /**

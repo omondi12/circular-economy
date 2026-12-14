@@ -9,7 +9,7 @@ use Illuminate\Support\Collection;
 
 /**
  * A daily transport + airtime facilitation request from an RM or
- * Supervisor - see the create_requisitions_table migration for why
+ * other staff - see the create_requisitions_table migration for why
  * transport and airtime are tracked as two independent tracks rather than
  * one combined request/approval.
  */

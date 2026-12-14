@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  * A named exception silently folds back into the normal round-robin pool
  * if that email no longer belongs to an active RM (2026-09-07: this broke
  * outright - "no active RM found" - the moment Josephine Wambui and Dennis
- * Thuo were promoted to Supervisor, since they'd hard-failed the whole
+ * Thuo were moved to another role, since they'd hard-failed the whole
  * command instead of just no longer applying).
  */
 class DistributeMinistries extends Command
@@ -53,7 +53,7 @@ class DistributeMinistries extends Command
             $rm = $realRms->firstWhere('email', $email);
 
             if ($rm === null) {
-                // No longer an active RM (e.g. promoted to Supervisor) -
+                // No longer an active RM (e.g. moved to another role) -
                 // their ministries just join the normal round-robin pool
                 // below instead of blocking the whole distribution.
                 continue;

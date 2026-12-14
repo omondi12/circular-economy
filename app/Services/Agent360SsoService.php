@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Agent 360 single sign-in (docs/agent360-api.md): people sign in at Agent 360 (phone, password and an authenticator
- * code), whose launchpad posts a one-time pass here; any active Westport user (RM, supervisor, admin …) is signed in
+ * code), whose launchpad posts a one-time pass here; any active Westport user (RM, admin …) is signed in
  * and lands on their own home page. The pass is ed25519-signed by Agent 360; Westport
  * holds only the public key (services.agent360.sso_public_key). Any failure returns null, with no reason given.
  */

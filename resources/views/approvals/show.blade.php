@@ -47,7 +47,7 @@
             @if ($canAct)
                 <form method="POST" action="{{ route('approvals.act', $r) }}" class="bg-panel border border-border rounded-xl p-5 shadow-sm flex flex-col gap-3">
                     @csrf
-                    <h2 class="font-medium text-ink">Your decision ({{ ['submitted' => 'supervisor', 'with_sales_admin' => 'Sales Admin'][$r->status] ?? 'Head of Sales' }})</h2>
+                    <h2 class="font-medium text-ink">Your decision ({{ $r->status === 'with_sales_admin' ? 'Sales Admin' : 'Head of Sales' }})</h2>
                     @if ($r->status === 'with_sales_admin')
                         <p class="text-xs text-ink-faint">Check it is complete and correct. Pass it to the Head of Sales, or return it to the RM with what to fix.</p>
                     @elseif ($r->jobOrder?->status === 'returned_to_sales')

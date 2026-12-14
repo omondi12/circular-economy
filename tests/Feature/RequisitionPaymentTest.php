@@ -184,17 +184,17 @@ class RequisitionPaymentTest extends TestCase
         $this->assertSame('0.00', $requisition->fresh()->transport_paid_amount);
     }
 
-    public function test_supervisor_cannot_move_money(): void
+    public function test_the_head_of_sales_cannot_move_money(): void
     {
         [, $requisition] = $this->approvedRequisition();
-        $supervisor = User::factory()->create([
-            'role' => User::ROLE_SUPERVISOR,
+        $headOfSales = User::factory()->create([
+            'role' => User::ROLE_HEAD_OF_SALES,
             'phone_number' => '254700000002',
         ]);
 
         Http::fake();
 
-        $this->actingAs($supervisor)
+        $this->actingAs($headOfSales)
             ->post(route('admin.requisitions.transport.pay', $requisition), [
             ])
             ->assertForbidden();
@@ -550,7 +550,7 @@ class RequisitionPaymentTest extends TestCase
             $this->assertDatabaseCount('requisition_payments', 1);
             $this->assertSame('0.00', $requisition->fresh()->transport_paid_amount);
         }
-        foreach ([User::ROLE_ADMIN, User::ROLE_SUPERVISOR, User::ROLE_RM] as $role) {
+        foreach ([User::ROLE_ADMIN, User::ROLE_HEAD_OF_SALES, User::ROLE_RM] as $role) {
             $actor = User::factory()->create(['role' => $role]);
             foreach (['authorize', 'otp'] as $action) {
                 $this->actingAs($actor)->post(route('admin.requisition-payments.'.$action, $payment), ['reference' => 'otp-ref', 'otp' => '123456'])->assertForbidden();

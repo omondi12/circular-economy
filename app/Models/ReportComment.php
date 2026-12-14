@@ -6,7 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A supervisor's comment on a report (2026-11-30), visible to the RM, who acknowledges it.
+ * A reviewer's comment on a report (2026-11-30; the Head of Sales since 2026-12-14), visible to the RM, who
+ * acknowledges it.
  */
 class ReportComment extends Model
 {

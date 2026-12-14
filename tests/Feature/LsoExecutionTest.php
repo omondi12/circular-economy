@@ -18,10 +18,6 @@ class LsoExecutionTest extends TestCase
 {
     use RefreshDatabase;
 
-    private User $allan;
-
-    private User $kadir;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -29,10 +25,8 @@ class LsoExecutionTest extends TestCase
         config(['services.public_dashboard.key' => 'boss-key']);
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone_number' => '254700000400']);
-        $this->allan = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Allan Sifuna', 'phone_number' => '254700000401']);
-        $this->kadir = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'name' => 'Kadir Miriam', 'phone_number' => '254700000402']);
-        $grace = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Grace Wambui', 'phone_number' => '254700000403', 'supervisor_id' => $this->allan->id]);
-        $zamar = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Zamar Muthoni', 'phone_number' => '254700000404', 'supervisor_id' => $this->kadir->id]);
+        $grace = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Grace Wambui', 'phone_number' => '254700000403']);
+        $zamar = User::factory()->create(['role' => User::ROLE_RM, 'name' => 'Zamar Muthoni', 'phone_number' => '254700000404']);
 
         $lso = fn (User $rm, string $ref, int $kes, string $on, string $status = Lso::STATUS_ACTIVE) => Lso::create([
             'reference_number' => $ref, 'user_id' => $rm->id, 'customer_name' => 'Kenya Power', 'original_amount_minor' => $kes * 100,
@@ -49,13 +43,13 @@ class LsoExecutionTest extends TestCase
         $lso($zamar, 'LSO-4', 900_000, '2026-11-01', Lso::STATUS_CANCELLED);
     }
 
-    public function test_the_boss_sees_how_much_of_each_order_is_collected_by_supervisor_and_rm(): void
+    public function test_the_boss_sees_how_much_of_each_order_is_collected_by_rm(): void
     {
         $this->get('/lso-execution')->assertRedirect('/login');
 
         $response = $this->get('/lso-execution?key=boss-key')->assertOk()
             ->assertSee('Execution dashboard')->assertSee('Finance')->assertDontSee('By supervisor')->assertSee('LSO-1')->assertSee('LSO-3')->assertSee('Stalled')
-            ->assertSee('Allan Sifuna')->assertSee('Kadir Miriam')->assertSee('KES 3.50M')->assertSee('KES 750,000');
+            ->assertSee('Grace Wambui')->assertSee('Zamar Muthoni')->assertSee('KES 3.50M')->assertSee('KES 750,000');
 
         $total = $response->viewData('total');
         $this->assertSame(['count' => 3, 'value' => 350_000_000, 'received' => 75_000_000, 'balance' => 275_000_000, 'pct' => 21.4], array_intersect_key($total, array_flip(['count', 'value', 'received', 'balance', 'pct'])));
@@ -67,7 +61,7 @@ class LsoExecutionTest extends TestCase
         $response->assertViewMissing('bySupervisor')->assertViewMissing('pipeline');
     }
 
-    public function test_filters_narrow_by_issue_date_supervisor_and_lot_and_the_dashboard_links_it(): void
+    public function test_filters_narrow_by_issue_date_manager_and_kind_and_the_dashboard_links_it(): void
     {
         $this->get('/lso-execution?key=boss-key&from=2026-11-01')->assertOk()->assertSee('LSO-1')->assertDontSee('LSO-3');
         $manager = User::factory()->create(['role' => User::ROLE_EXECUTION_MANAGER, 'name' => 'Esther Execution', 'phone_number' => '254700000409']);

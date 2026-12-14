@@ -118,19 +118,13 @@ class AdminDashboardTest extends TestCase
         $this->assertNotNull($uncovered); // sanity: exists but not counted as covered
     }
 
-    public function test_supervisor_sees_only_their_own_team_figures_on_the_dashboard(): void
+    public function test_the_head_of_sales_sees_every_rm_and_no_supervisors_on_the_dashboard(): void
     {
-        $supervisor = User::factory()->create(['role' => User::ROLE_SUPERVISOR, 'phone_number' => '254700001003']);
-        $ownRm = User::factory()->create(['role' => User::ROLE_RM, 'phone_number' => '254700001004', 'supervisor_id' => $supervisor->id, 'is_active' => true]);
-        $otherRm = $this->makeRm('254700001005');
+        $headOfSales = User::factory()->create(['role' => User::ROLE_HEAD_OF_SALES, 'phone_number' => '254700001003']);
+        $this->createLso($this->makeRm('254700001004'), 10000000);
+        $this->createLso($this->makeRm('254700001005'), 20000000);
 
-        $this->createLso($ownRm, 10000000);
-        $this->createLso($otherRm, 20000000);
-
-        $response = $this->actingAs($supervisor)->get(route('admin.dashboard'))->assertOk();
-
-        // Only the supervisor's own RM's LSO should count toward "LSOs".
-        $response->assertSee('My Relationship Managers');
-        $response->assertDontSee('Supervisors');
+        $this->actingAs($headOfSales)->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('Relationship Managers')->assertDontSee('Supervisors');
     }
 }

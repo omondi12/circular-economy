@@ -17,9 +17,6 @@
         <div><label for="q" class="field-label">Client</label><input type="search" id="q" name="q" value="{{ $filters['q'] }}" class="field-control" placeholder="Search"></div>
         <div><label for="lot" class="field-label">Lot</label><select id="lot" name="lot" class="field-control"><option value="">All</option>@foreach (SalesPipeline::LOTS as $v => $t)<option value="{{ $v }}" @selected($filters['lot'] === $v)>{{ $t }}</option>@endforeach</select></div>
         <div><label for="stage" class="field-label">Stage</label><select id="stage" name="stage" class="field-control"><option value="">All</option>@foreach (SalesPipeline::STAGES as $v => $t)<option value="{{ $v }}" @selected($filters['stage'] === $v)>{{ $t }}</option>@endforeach</select></div>
-        @if ($supervisors->isNotEmpty())
-            <div><label for="supervisor_id" class="field-label">Supervisor</label><select id="supervisor_id" name="supervisor_id" class="field-control"><option value="">All</option>@foreach ($supervisors as $s)<option value="{{ $s->id }}" @selected($filters['supervisor_id'] === $s->id)>{{ $s->name }}</option>@endforeach</select></div>
-        @endif
         @if ($rms->isNotEmpty())
             <div><label for="rm_id" class="field-label">RM</label><select id="rm_id" name="rm_id" class="field-control"><option value="">All</option>@foreach ($rms as $r)<option value="{{ $r->id }}" @selected($filters['rm_id'] === $r->id)>{{ $r->name }}</option>@endforeach</select></div>
         @endif
@@ -64,7 +61,7 @@
         <div class="bg-panel border border-border rounded-xl overflow-hidden shadow-sm overflow-x-auto">
             <table data-stack class="w-full text-sm">
                 <thead class="bg-brand-50 text-left text-ink-faint">
-                    <tr><th class="px-4 py-2 font-medium">Client</th><th class="px-4 py-2 font-medium">Lot</th><th class="px-4 py-2 font-medium">Stage</th><th class="px-4 py-2 font-medium">Status</th><th class="px-4 py-2 font-medium">RM / supervisor</th><th class="px-4 py-2 font-medium">Next action</th><th class="px-4 py-2 font-medium">Last activity</th></tr>
+                    <tr><th class="px-4 py-2 font-medium">Client</th><th class="px-4 py-2 font-medium">Lot</th><th class="px-4 py-2 font-medium">Stage</th><th class="px-4 py-2 font-medium">Status</th><th class="px-4 py-2 font-medium">RM</th><th class="px-4 py-2 font-medium">Next action</th><th class="px-4 py-2 font-medium">Last activity</th></tr>
                 </thead>
                 <tbody class="divide-y divide-border">
                     @foreach ($rows as $row)
@@ -73,7 +70,7 @@
                             <td class="px-4 py-3 whitespace-nowrap">{{ $row['opportunity']->lot ?: 'To confirm' }}</td>
                             <td class="px-4 py-3 whitespace-nowrap">{{ $row['opportunity']->stageLabel() }}<span class="block text-xs text-ink-faint">{{ $row['days'] }} day(s)</span></td>
                             <td class="px-4 py-3 whitespace-nowrap">{{ SalesPipeline::STATUSES[$row['opportunity']->status] }}</td>
-                            <td class="px-4 py-3 whitespace-nowrap">{{ $row['owner']?->name ?? 'No RM' }}<span class="block text-xs text-ink-faint">{{ $row['supervisor']?->name ?? 'No supervisor' }}</span></td>
+                            <td class="px-4 py-3 whitespace-nowrap">{{ $row['owner']?->name ?? 'No RM' }}</td>
                             <td class="px-4 py-3">@if ($row['next']){{ SalesPipeline::ACTION_TYPES[$row['next']->type] }}<span @class(['block text-xs', 'text-red-700 font-medium' => $row['overdue'], 'text-ink-faint' => ! $row['overdue']])>{{ $row['next']->due_date->format('d M Y') }}</span>@else<span class="text-red-700">None</span>@endif</td>
                             <td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ $row['opportunity']->last_activity_at?->format('d M Y') ?? '—' }}@if ($row['stale'])<span class="block text-xs text-red-700">Stale</span>@endif</td>
                         </tr>

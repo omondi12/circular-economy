@@ -25,7 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Job Order, Account Closing and Delete requests and the approval inbox (2026-11-30, Prompt v2 phase D). The RM
- * fills the form from an opportunity; the supervisor and then the Head of Sales decide (ApprovalService).
+ * fills the form from an opportunity; the Head of Sales decides (ApprovalService).
  */
 class ApprovalController extends Controller
 {
@@ -41,13 +41,13 @@ class ApprovalController extends Controller
                 ->filter(fn (SalesRequest $r) => $this->approvals->canAct($user, $r)),
             'requests' => $requests,
             'delegates' => $user->isAdmin() ? ApprovalDelegate::with(['user', 'delegate'])->whereDate('ends_on', '>=', today())->orderBy('starts_on')->get() : collect(),
-            'approvers' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_SALES_ADMIN, User::ROLE_HEAD_OF_SALES])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']) : collect(),
-            'staff' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_HEAD_OF_SALES, User::ROLE_ADMIN])->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
+            'approvers' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SALES_ADMIN, User::ROLE_HEAD_OF_SALES])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']) : collect(),
+            'staff' => $user->isAdmin() ? User::whereIn('role', [User::ROLE_SALES_ADMIN, User::ROLE_HEAD_OF_SALES, User::ROLE_ADMIN])->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
         ]);
     }
 
     /**
-     * An admin names a stand-in for a supervisor or the Head of Sales for a period.
+     * An admin names a stand-in for the Sales Admin or the Head of Sales for a period.
      */
     public function storeDelegate(Request $request): RedirectResponse
     {
@@ -119,7 +119,7 @@ class ApprovalController extends Controller
     {
         $user = $request->user();
         abort_unless($this->approvals->canView($user, $salesRequest), 403);
-        $salesRequest->load(['steps.user', 'submitter.supervisor', 'opportunity', 'jobOrder']);
+        $salesRequest->load(['steps.user', 'submitter', 'opportunity', 'jobOrder']);
 
         return view('approvals.show', [
             'r' => $salesRequest,
